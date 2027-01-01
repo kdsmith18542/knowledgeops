@@ -1,0 +1,174 @@
+use knowledgeops_pack::audit::audit_leaf_sample;
+use knowledgeops_pack::pack::{
+    build_pack, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
+};
+use knowledgeops_pack::retrieval::{
+    exact_top_k_with_ties, output_hits, verify_claimed_retrieval, ClaimedHit,
+};
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
+fn usage() -> ! {
+    eprintln!(
+        "kops-pack commands:
+  build --entries FILE --out FILE [--model-name NAME --weights-sha256 H --config-sha256 H --tokenizer-sha256 H --arithmetic A --activation-bits N --dimension N --chunking TEXT]
+  verify --pack FILE
+  query --pack FILE --query FILE --k N
+  verify-retrieval --pack FILE --query FILE --k N --claimed FILE
+  audit --pack FILE --samples N --seed N"
+    );
+    std::process::exit(2);
+}
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+fn required(args: &[String], name: &str) -> String {
+    arg(args, name).unwrap_or_else(|| {
+        eprintln!("missing {name}");
+        usage();
+    })
+}
+
+fn parse_query(path: &PathBuf) -> Result<Vec<i32>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("parse query: {e}"))?;
+    let array = value
+        .get("vector")
+        .and_then(|v| v.as_array())
+        .or_else(|| value.as_array())
+        .ok_or_else(|| "query must be an int array or {\"vector\":[...]}".to_string())?;
+    array
+        .iter()
+        .map(|v| {
+            v.as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+                .ok_or_else(|| "query values must be int32".to_string())
+        })
+        .collect()
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 {
+        usage();
+    }
+    let result: Result<(), String> = match args[1].as_str() {
+        "build" => (|| {
+            let entries_path = PathBuf::from(required(&args, "--entries"));
+            let out = PathBuf::from(required(&args, "--out"));
+            let entries = read_entries(&entries_path)?;
+            let dimension = arg(&args, "--dimension")
+                .map(|s| s.parse::<usize>().map_err(|e| format!("--dimension: {e}")))
+                .transpose()?
+                .or_else(|| entries.first().map(|e| e.vector.len()))
+                .unwrap_or(0);
+            let model = ModelBinding {
+                name: arg(&args, "--model-name").unwrap_or_else(|| "unspecified".into()),
+                weights_sha256: arg(&args, "--weights-sha256")
+                    .unwrap_or_else(|| "unspecified".into()),
+                config_sha256: arg(&args, "--config-sha256")
+                    .unwrap_or_else(|| "unspecified".into()),
+                tokenizer_sha256: arg(&args, "--tokenizer-sha256")
+                    .unwrap_or_else(|| "unspecified".into()),
+                arithmetic: arg(&args, "--arithmetic").unwrap_or_else(|| "unspecified".into()),
+                activation_bits: arg(&args, "--activation-bits")
+                    .map(|s| {
+                        s.parse::<u16>()
+                            .map_err(|e| format!("--activation-bits: {e}"))
+                    })
+                    .transpose()?
+                    .unwrap_or(16),
+                dimension,
+            };
+            let chunking = arg(&args, "--chunking").unwrap_or_else(|| "unspecified".into());
+            let pack = build_pack(model, chunking, entries)?;
+            save_pack(&pack, &out)?;
+            println!(
+                "built pack with {} entries -> {}",
+                pack.entries.len(),
+                out.display()
+            );
+            Ok(())
+        })(),
+        "verify" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            match verify_pack(&pack) {
+                Ok(()) => {
+                    println!("ok: {} entries verified", pack.entries.len());
+                    Ok(())
+                }
+                Err(errors) => Err(errors.join("\n")),
+            }
+        })(),
+        "query" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
+            let k = required(&args, "--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            let (hits, ties) = exact_top_k_with_ties(&pack, &query, k)?;
+            let out = serde_json::json!({"hits": output_hits(&hits), "ties_beyond_k": ties});
+            println!("{}", serde_json::to_string_pretty(&out).unwrap());
+            Ok(())
+        })(),
+        "verify-retrieval" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
+            let k = required(&args, "--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            let claimed_bytes =
+                fs::read(required(&args, "--claimed")).map_err(|e| format!("read claimed: {e}"))?;
+            let claimed_value: serde_json::Value = serde_json::from_slice(&claimed_bytes)
+                .map_err(|e| format!("parse claimed: {e}"))?;
+            let claimed_items = claimed_value
+                .get("hits")
+                .and_then(|v| v.as_array())
+                .or_else(|| claimed_value.as_array())
+                .ok_or_else(|| "claimed must be a hit array or {\"hits\":[...]}".to_string())?;
+            let claimed: Vec<ClaimedHit> = claimed_items
+                .iter()
+                .cloned()
+                .map(serde_json::from_value)
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("parse claimed hits: {e}"))?;
+            match verify_claimed_retrieval(&pack, &query, k, &claimed) {
+                Ok(()) => {
+                    println!("ok: claimed retrieval matches exact top-{k}");
+                    Ok(())
+                }
+                Err(errors) => Err(errors.join("\n")),
+            }
+        })(),
+        "audit" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let samples = required(&args, "--samples")
+                .parse::<usize>()
+                .map_err(|e| format!("--samples: {e}"))?;
+            let seed = arg(&args, "--seed")
+                .unwrap_or_else(|| "1".into())
+                .parse::<u64>()
+                .map_err(|e| format!("--seed: {e}"))?;
+            let report = audit_leaf_sample(&pack, samples, seed)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            if report.all_proofs_ok && report.pack_valid {
+                Ok(())
+            } else {
+                Err("audit failed".into())
+            }
+        })(),
+        _ => usage(),
+    };
+    if let Err(error) = result {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}

@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-
-  <!-- Ways to ask the application being checked: a local command, HTTP, saved responses and a built-in keyword search. -->
-
-  <ItemGroup>
-    <ProjectReference Include="..\KnowledgeOps.Core\KnowledgeOps.Core.csproj" />
-  </ItemGroup>
-
-</Project>

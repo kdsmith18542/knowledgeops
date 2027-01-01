@@ -14,69 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docs:
-    name: Repository checks (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-amd64
-            os: ubuntu-24.04
-          - name: macos-amd64
-            os: macos-26-intel
-          - name: windows-amd64
-            os: windows-latest
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Verify spec pack, links and repository files
-        run: python scripts/ci-check.py
-
   test:
-    name: ${{ matrix.os }}${{ matrix.dotnet && ', .NET 10' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-          - os: ubuntu-24.04-arm
-          # GitHub ends Intel Macs in August 2027: by then, move this to an Apple silicon label.
-          - os: macos-26-intel
-          - os: windows-latest
-          # .NET 10, with only the .NET 10 SDK.
-          - os: ubuntu-24.04
-            dotnet: 10.0.x
-          - os: ubuntu-24.04-arm
-            dotnet: 10.0.x
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    name: Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Use only .NET 10
-        if: matrix.dotnet == '10.0.x'
-        run: |
-          echo "DOTNET_INSTALL_DIR=$RUNNER_TEMP/dotnet" >> "$GITHUB_ENV"
-          echo "KnowledgeOpsTfm=net10.0" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: ${{ matrix.dotnet || '11.0.x' }}
-      - name: Build
-        run: dotnet build -c Release
+      - name: Format check
+        run: cargo fmt --check
       - name: Test
-        run: dotnet test -c Release --no-build
-
-  # The one check that main requires. It runs even when a job above fails, because GitHub counts a skipped check as passed.
-  checks:
-    name: Checks
-    needs: [docs, test]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require every job above
-        run: |
-          echo "docs: ${{ needs.docs.result }}, test: ${{ needs.test.result }}"
-          [ "${{ needs.docs.result }}" = success ] && [ "${{ needs.test.result }}" = success ]
+        run: cargo test --locked

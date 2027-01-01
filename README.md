@@ -2,76 +2,59 @@
 
 [![CI](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Status: specification pack 0.2.0](https://img.shields.io/badge/status-specification%20pack%200.2.0-yellow)](docs/README.md)
 
-A release check for the documents behind a RAG system. When documents change,
-KnowledgeOps is designed to show which answers the change put at risk, before
-the update goes live.
+KnowledgeOps is building **Exact Retrieval Certificates** for portable knowledge
+packs: exact integer semantic vectors, Merkle commitments, exact retrieval
+verification and targeted-hijack audits. See [docs/design.md](docs/design.md)
+for the design, prior art and open questions.
 
-It is one command that:
-
-1. compares the old and new documents section by section;
-2. re-checks every test label against the new text;
-3. runs the same tests on both versions of the RAG application you already run;
-4. reports lost evidence, outdated evidence and permission leaks;
-5. writes a release record and returns pass, fail or incomplete for CI.
-
-It does not need a server, database, GPU or model provider.
-
-Other tools already do parts of this. The closest ones, and how KnowledgeOps is
-meant to differ, are in [docs/14-related-work.md](docs/14-related-work.md).
+This is an early Rust prototype. It is not production-ready. The former
+RAG release-check work is kept only in [history](docs/history.md) and Git.
 
 ## Status
 
-- Current revision: **specification pack 0.2.0** (2026-12-31).
-- **The `check` command works, but hasn't earned its place yet.** The
-  [first trial](trials/01-quiltmesh/RESULTS.md) was too small to decide. In the
-  [second](trials/02-polyglotguru/RESULTS.md), asking only "is the quoted text
-  still there?" found almost as many outdated answers with far fewer false
-  alarms. What to build next is being decided. See the
-  [MVP backlog](docs/11-mvp-backlog.md).
-- The product name is an open decision.
-- Planned stack: .NET 10/C#, plain files for the first version, and PostgreSQL
-  once releases can be switched and rolled back.
+- **Implemented:** canonical pack format with model binding and corpus/vector/
+  entry Merkle roots; deterministic Merkle inclusion proofs; exact integer
+  dot-product top-k with deterministic tie-break; `verify`, `verify-retrieval`
+  and deterministic leaf-sampling `audit`.
+- **Next:** DotProof exact-vector import adapter + real Qwen3-Embedding pack,
+  targeted-hijack audit bounds, compact exact top-k certificate, QuiltMesh
+  lease integration, benchmarks and WASM packaging.
+- DotProof is the pinned exact-embedding backend; it is not rewritten here.
+- Samay is a separate project and is not part of this repository.
 
 ## Try it
 
-You need the [.NET 11 SDK](https://dotnet.microsoft.com/download).
+Requires Rust 1.85+ (developed with Rust 1.100).
 
 ```sh
-git clone https://github.com/kdsmith18542/knowledgeops
-cd knowledgeops
-dotnet run --project src/KnowledgeOps.Cli -f net11.0 -- check \
-  --old OLD_DOCS --new NEW_DOCS --suite tests.jsonl --target app.json --out result
+cargo test --locked
+cargo run --quiet -- build \
+  --entries examples/mini-pack-entries.jsonl --out /tmp/pack.json \
+  --model-name test-model --dimension 3
+cargo run --quiet -- verify --pack /tmp/pack.json
+cargo run --quiet -- query \
+  --pack /tmp/pack.json --query examples/query.json --k 2
+cargo run --quiet -- audit --pack /tmp/pack.json --samples 4 --seed 7
 ```
 
-[Checking an update](docs/checking-an-update.md) shows how to write the tests and
-connect your application. To see only what changed between two folders, use
-`compare --old OLD_DOCS --new NEW_DOCS`. Markdown and plain text are read; other
-files are listed with a reason.
+Entry input is one JSON object per line:
+
+```json
+{"id":"a","source":"docs/a.md","text":"alpha","vector":[2,0,0]}
+```
+
+Vectors are exact integers (the future adapter consumes DotProof Q16.16 int32
+vectors). Pack manifests bind the model/tokenizer/config hashes passed on
+`build`.
 
 ## Documentation
 
-The [specification pack index](docs/README.md) lists every document. Good
-starting points:
-
-| Document | Purpose |
-| --- | --- |
-| [Checking an update](docs/checking-an-update.md) | How to write tests, connect an application and read the result |
-| [Project charter](docs/00-project-charter.md) | What it is for, and what it is not |
-| [MVP backlog](docs/11-mvp-backlog.md) | What gets built first |
-| [Evaluation](docs/07-mutation-and-evaluation.md) | How tests and findings work |
-| [Research plan](docs/12-research-and-benchmark-plan.md) | How it will be measured, and when to stop |
-| [Development](docs/development.md) | Repository layout and checks |
-| [Changelog](CHANGELOG.md) | What changed between specification versions |
-
-## Security
-
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-Do not commit private documents, prompts, credentials or project data to this
-repository.
+- [Design](docs/design.md) — Exact Retrieval Certificates, prior art and roadmap
+- [History](docs/history.md) — what the former release-check work found and where it lives in Git
+- [Changelog](CHANGELOG.md)
+- [Security](SECURITY.md)
 
 ## License
 
-[Apache License 2.0](LICENSE). Quotes from other projects under `trials/` keep
-their own licenses.
+[Apache License 2.0](LICENSE).
