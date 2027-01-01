@@ -4,7 +4,10 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ed25519_dalek::Signer as _;
 use knowledgeops_pack::merkle::{hex, parse_hex};
 use knowledgeops_pack::pack::{load_pack, verify_pack, TrustedRoot};
-use knowledgeops_pack::signing::{PackSignature, PublicKey, SigningKey, PACK_SIGNATURE_DOMAIN};
+use knowledgeops_pack::signing::{
+    PackSignature, PublicKey, SigningKey, ENCRYPTED_SIGNING_KEY_FORMAT, PACK_SIGNATURE_DOMAIN,
+    SIGNING_KEY_FORMAT,
+};
 use ml_dsa::MlDsa65;
 use serde_json::Value;
 use std::path::Path;
@@ -14,6 +17,10 @@ const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e8
 /// Made with OpenSSL from the seeds in [`test_key`], not with this crate.
 const PEER_PUBLIC_KEY: &[u8] = include_bytes!("fixtures/test-only-public-key.json");
 const PEER_SIGNATURE: &[u8] = include_bytes!("fixtures/test-only-signature.json");
+
+/// The same key encrypted with OpenSSL's Argon2id and AES-256-GCM.
+const PEER_ENCRYPTED_KEY: &[u8] = include_bytes!("fixtures/test-only-encrypted-signing-key.json");
+const PASSWORD: &[u8] = b"test-only password";
 
 const ED25519_SEED: [u8; 32] = [1; 32];
 const ML_DSA_65_SEED: [u8; 32] = [2; 32];
@@ -190,7 +197,7 @@ fn the_signature_binds_purpose_key_and_root() {
 fn malformed_files_are_refused() {
     type Parse = fn(&[u8]) -> Result<(), String>;
     let secret = test_key().to_json();
-    let files: [(&[u8], Parse, &[&str]); 3] = [
+    let files: [(&[u8], Parse, &[&str]); 4] = [
         (
             PEER_SIGNATURE,
             |b| PackSignature::from_json(b).map(drop),
@@ -205,6 +212,11 @@ fn malformed_files_are_refused() {
             &secret,
             |b| SigningKey::from_json(b).map(drop),
             &["ed25519_seed", "ml_dsa_65_seed"],
+        ),
+        (
+            PEER_ENCRYPTED_KEY,
+            |b| SigningKey::from_encrypted_json(b, PASSWORD).map(drop),
+            &["salt", "nonce", "ciphertext"],
         ),
     ];
     for (bytes, parse, encoded) in files {
@@ -287,4 +299,74 @@ fn debug_output_does_not_show_the_private_key() {
         format!("{key:?}"),
         format!("SigningKey({})", key.public_key().id_hex())
     );
+}
+
+#[test]
+fn encrypted_keys_open_with_their_password() {
+    let key = SigningKey::from_encrypted_json(PEER_ENCRYPTED_KEY, PASSWORD).unwrap();
+    assert_eq!(key.to_json(), test_key().to_json());
+
+    let (a, b) = (
+        test_key().to_encrypted_json(PASSWORD).unwrap(),
+        test_key().to_encrypted_json(PASSWORD).unwrap(),
+    );
+    for field in ["salt", "nonce", "ciphertext"] {
+        assert_ne!(json(&a)[field], json(&b)[field], "{field}");
+    }
+    let key = SigningKey::from_encrypted_json(&a, PASSWORD).unwrap();
+    assert_eq!(key.to_json(), test_key().to_json());
+}
+
+#[test]
+fn a_wrong_password_or_an_edited_key_file_is_refused() {
+    const REFUSED: &str = "wrong password, or the signing key file was changed";
+    let open = |file: &Value, password: &[u8]| {
+        SigningKey::from_encrypted_json(file.to_string().as_bytes(), password).unwrap_err()
+    };
+    let good = json(PEER_ENCRYPTED_KEY);
+    assert_eq!(open(&good, b"test-only Password"), REFUSED);
+    assert_eq!(open(&good, b""), "the password is empty");
+    assert!(test_key().to_encrypted_json(b"").is_err());
+
+    for (field, index) in [
+        ("salt", 0),
+        ("nonce", 11),
+        ("ciphertext", 0),
+        ("ciphertext", 79),
+    ] {
+        let mut bad = good.clone();
+        flip(&mut bad[field], index);
+        assert_eq!(open(&bad, PASSWORD), REFUSED, "{field}");
+    }
+    let mut bad = good.clone();
+    bad["key_id"] = "0".repeat(64).into();
+    assert_eq!(open(&bad, PASSWORD), REFUSED);
+
+    // The derivation settings are part of the format, so none can be changed.
+    for (field, value) in [
+        ("kdf", "argon2id-v19-m8-t1-p1"),
+        ("kdf", "argon2id-v19-m4194304-t1000-p4"),
+        ("cipher", "none"),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = value.into();
+        assert!(open(&bad, PASSWORD).contains(&format!("unsupported {field}")));
+    }
+}
+
+#[test]
+fn plain_and_encrypted_key_files_are_not_confused() {
+    let plain = test_key().to_json();
+    let error = SigningKey::from_encrypted_json(&plain, PASSWORD).unwrap_err();
+    assert!(error.contains("not encrypted"), "{error}");
+    let error = SigningKey::from_json(PEER_ENCRYPTED_KEY).unwrap_err();
+    assert!(error.contains("is encrypted"), "{error}");
+
+    // Changing only the format name does not turn one into the other.
+    let mut relabelled = json(PEER_ENCRYPTED_KEY);
+    relabelled["format"] = SIGNING_KEY_FORMAT.into();
+    assert!(SigningKey::from_json(relabelled.to_string().as_bytes()).is_err());
+    let mut relabelled = json(&plain);
+    relabelled["format"] = ENCRYPTED_SIGNING_KEY_FORMAT.into();
+    assert!(SigningKey::from_encrypted_json(relabelled.to_string().as_bytes(), PASSWORD).is_err());
 }

@@ -41,12 +41,19 @@ reports at this stage include:
   output for its text.
 - Signatures carry no date, and a publisher's older pack keeps a valid signature. A
   checker who needs the current version must learn its root from the publisher.
-- Private key files are not encrypted. Anyone who can read one can sign as the
-  publisher. On Windows they get the folder's default permissions.
+- Encryption protects a private key file only while it is stored. Anyone who gets the
+  file can guess passwords offline, so a weak password gives little protection.
+  Software running as the same user can read the password from the environment or the
+  key from memory while it is in use. Keys and passwords are wiped from the program's
+  memory after use where possible, but copies can remain, for example in the
+  environment or in swapped memory.
+- A file made with `keygen --unencrypted` has no such protection: anyone who can read it
+  can sign as the publisher. On Windows, private key files get the folder's default
+  permissions.
 - There is no key rotation or revocation. If a private key is exposed, every checker has
   to be told to stop trusting its public key.
-- ML-DSA-65 comes from the RustCrypto `ml-dsa` crate, which has not been independently
-  audited. A signature also needs a valid Ed25519 half, so a flaw in one
+- ML-DSA-65 comes from the RustCrypto `ml-dsa` crate and Argon2id from its `argon2`
+  crate. Neither is known to have been independently audited. A signature also needs a valid Ed25519 half, so a flaw in one
   algorithm or library alone is not enough to forge one.
 - DotProof exact-embedding integration, real Qwen3 retrieval packs, QuiltMesh integration
   and performance claims are planned, not completed.

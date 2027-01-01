@@ -8,7 +8,7 @@
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
-| `tests/fixtures/` | Public key and signature of a test-only key whose seeds are in `tests/signing.rs`. Never trust this key |
+| `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
@@ -55,8 +55,9 @@ cargo run --quiet -- build --entries entries.jsonl --out pack.json \
 
 ## Signatures
 
-The files in `tests/fixtures/` were made with OpenSSL's Ed25519 and ML-DSA-65, so the tests
-check the signed bytes and key id against a second implementation. The `ml-dsa` crate runs
+The files in `tests/fixtures/` were made with OpenSSL's Ed25519, ML-DSA-65, Argon2id and
+AES-256-GCM, so the tests check the signed bytes, the key id and the encrypted key format
+against a second implementation. The `ml-dsa` crate runs
 the NIST ACVP and Wycheproof vectors in its own test suite.
 
 Create real signing keys outside the repository. `signing-key.json` is ignored by Git as a

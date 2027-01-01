@@ -116,14 +116,20 @@ post-quantum signature from FIPS 204, and both must be valid.
 The publisher creates a key once, then signs each pack:
 
 ```sh
-cargo run --quiet -- keygen --out keys
-cargo run --quiet -- sign --pack /tmp/pack.json \
-  --key keys/signing-key.json --out /tmp/pack.sig.json
+read -rs KOPS_KEY_PASSWORD && export KOPS_KEY_PASSWORD
+cargo run --quiet -- keygen --out keys --password-env KOPS_KEY_PASSWORD
+cargo run --quiet -- sign --pack /tmp/pack.json --key keys/signing-key.json \
+  --password-env KOPS_KEY_PASSWORD --out /tmp/pack.sig.json
 ```
 
-- `keys/signing-key.json` is the private key. It is not encrypted. On Linux and macOS
-  only its owner can read it; on Windows it gets the folder's permissions. Keep it out
-  of version control.
+`--password-env` names the environment variable that holds the password, which keeps
+the password out of shell history and process lists. Use a long, random password and
+keep a copy somewhere safe: a lost password cannot be recovered.
+
+- `keys/signing-key.json` is the private key, encrypted under the password. On Linux and
+  macOS only its owner can read it; on Windows it gets the folder's permissions. Keep it
+  out of version control. `keygen --unencrypted` writes it without encryption; `keygen`
+  does nothing unless one of the two is chosen.
 - `keys/public-key.json` is for checkers. They should get it from the publisher, not
   from the place that supplied the pack or the signature. `keygen` prints its key id,
   which a checker can compare with the `key_id` in the file.
@@ -175,9 +181,8 @@ model/tokenizer/config hashes passed on `build`.
 - This is an early prototype; no production security guarantee is claimed.
 - A pack root or signature is only as trustworthy as the channel that supplied the root
   or the public key.
-- Private keys are stored unencrypted, and there is no key rotation or revocation. The
-  ML-DSA-65 library has not been independently audited; see
-  [Security](SECURITY.md#known-limits).
+- There is no key rotation or revocation. The ML-DSA-65 library has not been
+  independently audited; see [Security](SECURITY.md#known-limits).
 - The real fixture is 4 snippets; full-paper audits and benchmarks against Amber,
   securagenai and ultrafine are still to do.
 - Targeted-hijack/margin-aware audit bounds and compact exact top-k certificates

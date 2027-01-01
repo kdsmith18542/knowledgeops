@@ -1,0 +1,9 @@
+{
+  "format": "knowledgeops-encrypted-signing-key/1",
+  "key_id": "924992ad8597df24eccd7c9a6cc2be2413eaa858badc17ae99e76b0fa50b97e5",
+  "kdf": "argon2id-v19-m65536-t3-p4",
+  "salt": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+  "cipher": "aes-256-gcm",
+  "nonce": "BAQEBAQEBAQEBAQE",
+  "ciphertext": "JPDZQkkjTv7WaaEi/yy2hv9cGmO5rtTR90ASRwbRBw/PLsyHUbhipSCUZIE8K0JNAfB48B+OPFfnEjtLj3WqsDnifeQ044QiYVdEnCSsYS4="
+}

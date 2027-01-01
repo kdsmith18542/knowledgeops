@@ -5,6 +5,9 @@
 
 use crate::merkle::{hash_domain, hex, parse_hex};
 use crate::pack::TrustedRoot;
+use aes_gcm::aead::{Aead as _, KeyInit as _, Payload};
+use aes_gcm::Aes256Gcm;
+use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use ml_dsa::{signature::Keypair as _, MlDsa65};
 use serde::de::DeserializeOwned;
@@ -13,6 +16,7 @@ use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
 
 pub const SIGNING_KEY_FORMAT: &str = "knowledgeops-signing-key/1";
+pub const ENCRYPTED_SIGNING_KEY_FORMAT: &str = "knowledgeops-encrypted-signing-key/1";
 pub const PUBLIC_KEY_FORMAT: &str = "knowledgeops-public-key/1";
 pub const SIGNATURE_FORMAT: &str = "knowledgeops-pack-signature/1";
 
@@ -20,6 +24,18 @@ pub const SIGNATURE_FORMAT: &str = "knowledgeops-pack-signature/1";
 /// the ML-DSA context. A new kind of statement needs its own value.
 pub const PACK_SIGNATURE_DOMAIN: &str = "knowledgeops:pack-signature:v1";
 const KEY_ID_DOMAIN: &str = "knowledgeops:key-id:v1";
+
+/// The key derivation and cipher of an encrypted signing key. The settings are
+/// fixed by the file format and never read from a file, so an edited file can
+/// neither weaken the derivation nor make it run for long.
+const KDF: &str = "argon2id-v19-m65536-t3-p4";
+const KDF_MEMORY_KIB: u32 = 64 * 1024;
+const KDF_PASSES: u32 = 3;
+const KDF_LANES: u32 = 4;
+const CIPHER: &str = "aes-256-gcm";
+const SALT_LEN: usize = 32;
+const NONCE_LEN: usize = 12;
+const TAG_LEN: usize = 16;
 
 const SEED_LEN: usize = 32;
 const ED25519_PUBLIC_KEY_LEN: usize = 32;
@@ -68,6 +84,24 @@ impl Drop for SigningKeyFile {
         self.ed25519_seed.zeroize();
         self.ml_dsa_65_seed.zeroize();
     }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EncryptedSigningKeyFile {
+    format: String,
+    key_id: String,
+    kdf: String,
+    salt: String,
+    cipher: String,
+    nonce: String,
+    ciphertext: String,
+}
+
+/// Only the format of a file, whatever else it holds.
+#[derive(Deserialize)]
+struct FormatOnly {
+    format: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -142,6 +176,37 @@ fn to_json(value: &impl Serialize) -> Vec<u8> {
     out
 }
 
+/// Whether a signing key file is encrypted, judged by its format.
+pub fn is_encrypted_signing_key(bytes: &[u8]) -> Result<bool, String> {
+    let FormatOnly { format } = parse_object(bytes, "signing key")?;
+    match format.as_str() {
+        SIGNING_KEY_FORMAT => Ok(false),
+        ENCRYPTED_SIGNING_KEY_FORMAT => Ok(true),
+        _ => Err(format!("unsupported signing key format: {format:?}")),
+    }
+}
+
+/// Derive the AES key from a password with Argon2id and set up the cipher.
+fn password_cipher(password: &[u8], salt: &[u8; SALT_LEN]) -> Result<Aes256Gcm, String> {
+    if password.is_empty() {
+        return Err("the password is empty".into());
+    }
+    let failed = |e: argon2::Error| format!("derive key from password: {e}");
+    let params = Params::new(KDF_MEMORY_KIB, KDF_PASSES, KDF_LANES, Some(32)).map_err(failed)?;
+    let mut memory = Zeroizing::new(vec![argon2::Block::default(); params.block_count()]);
+    let mut key = Zeroizing::new([0u8; 32]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into_with_memory(password, salt, &mut *key, &mut *memory)
+        .map_err(failed)?;
+    Aes256Gcm::new_from_slice(&*key).map_err(|_| "set up AES-256-GCM".into())
+}
+
+/// The associated data of an encrypted signing key: its format, a zero byte and
+/// the key id.
+fn encrypted_key_context(key_id: &[u8; 32]) -> Vec<u8> {
+    [ENCRYPTED_SIGNING_KEY_FORMAT.as_bytes(), &[0], key_id].concat()
+}
+
 impl SigningKey {
     /// Create a key from the operating system's random source.
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
@@ -197,7 +262,7 @@ impl SigningKey {
         Ok(signature)
     }
 
-    /// The private key file. It is not encrypted.
+    /// The private key file, not encrypted. See [`SigningKey::to_encrypted_json`].
     pub fn to_json(&self) -> Zeroizing<Vec<u8>> {
         let file = SigningKeyFile {
             format: SIGNING_KEY_FORMAT.into(),
@@ -208,14 +273,89 @@ impl SigningKey {
         Zeroizing::new(to_json(&file))
     }
 
+    /// Parse a private key file that is not encrypted.
     pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
+        if is_encrypted_signing_key(bytes)? {
+            return Err("the signing key is encrypted and needs its password".into());
+        }
         let file: SigningKeyFile = parse_object(bytes, "signing key")?;
-        check_format(&file.format, SIGNING_KEY_FORMAT, "signing key")?;
         let key = Self::from_seeds(
             &*decode(&file.ed25519_seed, "ed25519_seed")?,
             &*decode(&file.ml_dsa_65_seed, "ml_dsa_65_seed")?,
         );
         if decode_hash(&file.key_id, "key_id")? != key.public.id {
+            return Err("signing key does not match its key_id".into());
+        }
+        Ok(key)
+    }
+
+    /// The private key file, encrypted under a password with a fresh salt and
+    /// nonce.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    pub fn to_encrypted_json(&self, password: &[u8]) -> Result<Vec<u8>, String> {
+        let mut salt = [0u8; SALT_LEN];
+        let mut nonce = [0u8; NONCE_LEN];
+        for random in [&mut salt[..], &mut nonce[..]] {
+            getrandom::fill(random).map_err(|e| format!("system random source: {e}"))?;
+        }
+        let mut seeds = Zeroizing::new([0u8; 2 * SEED_LEN]);
+        seeds[..SEED_LEN].copy_from_slice(self.ed25519.as_bytes());
+        seeds[SEED_LEN..].copy_from_slice(self.ml_dsa_65.as_seed());
+        let ciphertext = password_cipher(password, &salt)?
+            .encrypt(
+                &nonce.into(),
+                Payload {
+                    msg: &*seeds,
+                    aad: &encrypted_key_context(&self.public.id),
+                },
+            )
+            .map_err(|_| "encrypt signing key".to_string())?;
+        Ok(to_json(&EncryptedSigningKeyFile {
+            format: ENCRYPTED_SIGNING_KEY_FORMAT.into(),
+            key_id: self.public.id_hex(),
+            kdf: KDF.into(),
+            salt: BASE64.encode(salt),
+            cipher: CIPHER.into(),
+            nonce: BASE64.encode(nonce),
+            ciphertext: BASE64.encode(ciphertext),
+        }))
+    }
+
+    /// Decrypt a private key file made by [`SigningKey::to_encrypted_json`]. A
+    /// file that is not encrypted is refused.
+    pub fn from_encrypted_json(bytes: &[u8], password: &[u8]) -> Result<Self, String> {
+        if !is_encrypted_signing_key(bytes)? {
+            return Err("the signing key is not encrypted, but a password was given".into());
+        }
+        let file: EncryptedSigningKeyFile = parse_object(bytes, "signing key")?;
+        for (name, found, expected) in [("kdf", &file.kdf, KDF), ("cipher", &file.cipher, CIPHER)] {
+            if found != expected {
+                return Err(format!(
+                    "unsupported {name}: {found:?} (expected {expected})"
+                ));
+            }
+        }
+        let key_id = decode_hash(&file.key_id, "key_id")?;
+        let salt = decode::<SALT_LEN>(&file.salt, "salt")?;
+        let nonce = decode::<NONCE_LEN>(&file.nonce, "nonce")?;
+        let ciphertext = decode::<{ 2 * SEED_LEN + TAG_LEN }>(&file.ciphertext, "ciphertext")?;
+        let refused = || "wrong password, or the signing key file was changed".to_string();
+        let seeds = password_cipher(password, &salt)?
+            .decrypt(
+                &(*nonce).into(),
+                Payload {
+                    msg: &*ciphertext,
+                    aad: &encrypted_key_context(&key_id),
+                },
+            )
+            .map(Zeroizing::new)
+            .map_err(|_| refused())?;
+        let (ed25519, ml_dsa_65) = seeds.split_at(SEED_LEN);
+        let seed = |half: &[u8]| -> Result<Zeroizing<[u8; SEED_LEN]>, String> {
+            half.try_into().map(Zeroizing::new).map_err(|_| refused())
+        };
+        let key = Self::from_seeds(&*seed(ed25519)?, &*seed(ml_dsa_65)?);
+        if key_id != key.public.id {
             return Err("signing key does not match its key_id".into());
         }
         Ok(key)

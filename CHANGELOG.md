@@ -6,6 +6,8 @@
 
 - Publisher signatures over the pack root, using Ed25519 and ML-DSA-65 together.
   `keygen` creates a key and `sign` writes a detached signature file.
+- Private keys encrypted under a password with Argon2id and AES-256-GCM, chosen with
+  `--password-env`. `keygen --unencrypted` writes a key without encryption.
 - Every command that requires `--root` accepts `--signature` with `--trust` instead, or
   as well. The pack format and existing pack roots do not change.
 - Library module `signing`, whose `PackSignature::verify` returns a `TrustedRoot`.

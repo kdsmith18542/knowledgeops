@@ -11,7 +11,7 @@ use knowledgeops_pack::retrieval::{
     exact_top_k_with_ties, output_hits, parse_claimed, verify_claimed_retrieval, ClaimedHit,
     RANKING,
 };
-use knowledgeops_pack::signing::{PackSignature, PublicKey, SigningKey};
+use knowledgeops_pack::signing::{is_encrypted_signing_key, PackSignature, PublicKey, SigningKey};
 use std::env;
 use std::fs;
 use std::io::Write;
@@ -23,8 +23,8 @@ fn usage() -> ! {
         "kops-pack commands:
   build --entries FILE --out FILE [--model-name NAME --weights-sha256 H --config-sha256 H --tokenizer-sha256 H --arithmetic A --activation-bits N --dimension N --chunking TEXT]
   root --pack FILE
-  keygen --out DIR
-  sign --pack FILE --key FILE --out FILE [--root HEX]
+  keygen --out DIR (--password-env VAR | --unencrypted)
+  sign --pack FILE --key FILE --out FILE [--password-env VAR] [--root HEX]
   verify --pack FILE --root HEX
   query --pack FILE --root HEX --query FILE --k N
   verify-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE
@@ -38,7 +38,8 @@ fn usage() -> ! {
 --root is the pack root obtained from the pack's publisher, not from the pack itself.
 For a signed pack, give --signature FILE --trust FILE in place of --root HEX, or as
 well as it. --trust is the publisher's public key, obtained from the publisher and
-not from the source of the pack or signature."
+not from the source of the pack or signature.
+--password-env names the environment variable that holds the private key's password."
     );
     std::process::exit(2);
 }
@@ -56,9 +57,9 @@ fn required(args: &[String], name: &str) -> String {
     })
 }
 
-/// An option that decides what is trusted. It may appear once, and never
-/// without a value, so that a mistake cannot drop a check.
-fn trust_option(args: &[String], name: &str) -> Option<String> {
+/// An option that decides what is trusted or how a key is protected. It may
+/// appear once, and never without a value, so that a mistake cannot drop it.
+fn single_option(args: &[String], name: &str) -> Option<String> {
     let count = args.iter().filter(|a| *a == name).count();
     let value = arg(args, name);
     if count > 1 || (count == 1 && value.is_none()) {
@@ -83,9 +84,9 @@ struct Trust {
 /// with its own hashes may have been rebuilt by anyone. A root and a signature
 /// given together must name the same pack.
 fn trust(args: &[String]) -> Result<Trust, String> {
-    let root = trust_option(args, "--root");
-    let signature = trust_option(args, "--signature");
-    let key = trust_option(args, "--trust");
+    let root = single_option(args, "--root");
+    let signature = single_option(args, "--signature");
+    let key = single_option(args, "--trust");
     let root = root.as_deref().map(parse_root).transpose()?;
     let (signature, key) = match (signature, key, root) {
         (Some(signature), Some(key), _) => (signature, key),
@@ -145,7 +146,30 @@ fn write_new(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
         .map_err(|e| format!("write {}: {e}", path.display()))
 }
 
-fn keygen(dir: &Path) -> Result<(), String> {
+/// The password in the environment variable that `--password-env` names.
+/// Naming a variable that is unset or empty is an error.
+fn password(args: &[String]) -> Result<Option<Zeroizing<String>>, String> {
+    let Some(name) = single_option(args, "--password-env") else {
+        return Ok(None);
+    };
+    let value = env::var_os(&name).ok_or_else(|| format!("--password-env: {name} is not set"))?;
+    let value = value
+        .into_string()
+        .map(Zeroizing::new)
+        .map_err(|_| format!("--password-env: {name} is not valid Unicode"))?;
+    if value.is_empty() {
+        return Err(format!("--password-env: {name} is empty"));
+    }
+    Ok(Some(value))
+}
+
+fn keygen(args: &[String]) -> Result<(), String> {
+    let dir = PathBuf::from(required(args, "--out"));
+    let password = password(args)?;
+    if password.is_some() == args.iter().any(|a| a == "--unencrypted") {
+        eprintln!("keygen needs either --password-env or --unencrypted");
+        usage();
+    }
     let private = dir.join("signing-key.json");
     let public = dir.join("public-key.json");
     for path in [&private, &public] {
@@ -154,28 +178,47 @@ fn keygen(dir: &Path) -> Result<(), String> {
         }
     }
     let key = SigningKey::generate()?;
-    fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    write_new(&private, &key.to_json(), true)?;
+    let private_json = match &password {
+        Some(password) => Zeroizing::new(key.to_encrypted_json(password.as_bytes())?),
+        None => key.to_json(),
+    };
+    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    write_new(&private, &private_json, true)?;
     write_new(&public, &key.public_key().to_json(), false)?;
     println!("key id: {}", key.public_key().id_hex());
-    println!(
-        "private key, not encrypted, keep it secret: {}",
-        private.display()
-    );
+    let protection = match password {
+        Some(_) => "encrypted, keep it and its password secret",
+        None => "NOT ENCRYPTED, keep it secret",
+    };
+    println!("private key, {protection}: {}", private.display());
     println!("public key, for checkers: {}", public.display());
     Ok(())
+}
+
+fn read_signing_key(
+    path: &Path,
+    password: Option<Zeroizing<String>>,
+) -> Result<SigningKey, String> {
+    let bytes = Zeroizing::new(fs::read(path).map_err(|e| e.to_string())?);
+    match password {
+        Some(password) => SigningKey::from_encrypted_json(&bytes, password.as_bytes()),
+        None if is_encrypted_signing_key(&bytes)? => {
+            Err("the signing key is encrypted; give its password with --password-env".into())
+        }
+        None => SigningKey::from_json(&bytes),
+    }
 }
 
 fn sign(args: &[String]) -> Result<(), String> {
     let pack = load_pack(&PathBuf::from(required(args, "--pack")))?;
     let key_path = PathBuf::from(required(args, "--key"));
     let out = PathBuf::from(required(args, "--out"));
-    match trust_option(args, "--root") {
+    match single_option(args, "--root") {
         Some(root) => verify_pack(&pack, &parse_root(&root)?),
         None => check_consistency(&pack),
     }
     .map_err(|e| e.join("\n"))?;
-    let key = SigningKey::from_json(&Zeroizing::new(read_file(&key_path)?))
+    let key = read_signing_key(&key_path, password(args)?)
         .map_err(|e| format!("--key {}: {e}", key_path.display()))?;
     let root = pack.header().pack_root();
     write_new(&out, &key.sign_pack_root(root)?.to_json(), false)?;
@@ -263,7 +306,7 @@ fn main() {
             );
             Ok(())
         })(),
-        "keygen" => keygen(&PathBuf::from(required(&args, "--out"))),
+        "keygen" => keygen(&args),
         "sign" => sign(&args),
         "verify" => (|| {
             let Trust {

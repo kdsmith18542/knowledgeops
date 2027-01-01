@@ -8,8 +8,13 @@ const QUERY: &str = "examples/quiltmesh-query.json";
 const CLAIMED: &str = "examples/quiltmesh-claimed.json";
 
 fn run(args: &[&str]) -> Output {
+    run_with_env(args, &[])
+}
+
+fn run_with_env(args: &[&str], variables: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_kops-pack"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .envs(variables.iter().copied())
         .args(args)
         .output()
         .unwrap()
@@ -275,8 +280,9 @@ fn keygen_sign_and_verify() {
     let (private, public) = (path("keys/signing-key.json"), path("keys/public-key.json"));
     let signature = path("pack.sig.json");
 
-    let output = run(&["keygen", "--out", &keys]);
+    let output = run(&["keygen", "--unencrypted", "--out", &keys]);
     assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("NOT ENCRYPTED"));
     let secret = std::fs::read_to_string(&private).unwrap();
     let secret_json: serde_json::Value = serde_json::from_str(&secret).unwrap();
     let printed = format!("{output:?}");
@@ -291,11 +297,21 @@ fn keygen_sign_and_verify() {
     }
 
     // Neither key file is ever replaced, even when only one is left.
-    assert_eq!(run(&["keygen", "--out", &keys]).status.code(), Some(1));
+    assert_eq!(
+        run(&["keygen", "--unencrypted", "--out", &keys])
+            .status
+            .code(),
+        Some(1)
+    );
     assert_eq!(std::fs::read_to_string(&private).unwrap(), secret);
     let moved = path("moved.json");
     std::fs::rename(&public, &moved).unwrap();
-    assert_eq!(run(&["keygen", "--out", &keys]).status.code(), Some(1));
+    assert_eq!(
+        run(&["keygen", "--unencrypted", "--out", &keys])
+            .status
+            .code(),
+        Some(1)
+    );
     assert_eq!(std::fs::read_to_string(&private).unwrap(), secret);
     assert!(!Path::new(&public).exists());
     std::fs::rename(&moved, &public).unwrap();
@@ -332,7 +348,9 @@ fn keygen_sign_and_verify() {
 fn sign_refuses_a_damaged_or_unexpected_pack() {
     let dir = fresh_dir("sign-refusals");
     let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
-    assert!(run(&["keygen", "--out", &path("keys")]).status.success());
+    assert!(run(&["keygen", "--unencrypted", "--out", &path("keys")])
+        .status
+        .success());
     let key = path("keys/signing-key.json");
     let damaged = path("damaged.json");
     let text = std::fs::read_to_string(PACK).unwrap();
@@ -352,4 +370,100 @@ fn sign_refuses_a_damaged_or_unexpected_pack() {
     let output = run(&["sign", "--pack", &damaged, "--key", &key, "--out", &out]);
     assert_eq!(output.status.code(), Some(1));
     assert!(!Path::new(&out).exists());
+}
+
+#[test]
+fn encrypted_keys_need_their_password() {
+    const VAR: &str = "KOPS_TEST_PASSWORD";
+    const PASSWORD: &str = "test-only correct password";
+    let dir = fresh_dir("encrypted-key");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let (keys, private) = (path("keys"), path("keys/signing-key.json"));
+    let encrypt = ["keygen", "--out", &keys, "--password-env", VAR];
+
+    let output = run_with_env(&encrypt, &[(VAR, PASSWORD)]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("encrypted, keep"));
+    assert!(!format!("{output:?}").contains(PASSWORD));
+    let text = std::fs::read_to_string(&private).unwrap();
+    assert!(text.contains("knowledgeops-encrypted-signing-key/1"));
+    assert!(!text.contains("seed") && !text.contains(PASSWORD));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&private).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    let signature = path("pack.sig.json");
+    let sign = [
+        "sign", "--pack", PACK, "--key", &private, "--out", &signature,
+    ];
+    let sign_encrypted = with(sign.to_vec(), &["--password-env", VAR]);
+    for (args, variables, message) in [
+        (&sign[..], &[][..], "the signing key is encrypted"),
+        (&sign_encrypted, &[], "is not set"),
+        (&sign_encrypted, &[(VAR, "")], "is empty"),
+        (&sign_encrypted, &[(VAR, "wrong")], "wrong password"),
+    ] {
+        let output = run_with_env(args, variables);
+        assert_eq!(output.status.code(), Some(1), "{message}");
+        let error = String::from_utf8_lossy(&output.stderr).to_string();
+        assert!(error.contains(message), "{error}");
+        assert!(!Path::new(&signature).exists());
+    }
+    let output = run_with_env(&sign_encrypted, &[(VAR, PASSWORD)]);
+    assert!(output.status.success(), "{output:?}");
+    let output = run(&[
+        "verify",
+        "--pack",
+        PACK,
+        "--signature",
+        &signature,
+        "--trust",
+        &path("keys/public-key.json"),
+    ]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn an_unencrypted_key_is_never_written_or_used_by_mistake() {
+    const VAR: &str = "KOPS_TEST_PASSWORD";
+    let dir = fresh_dir("plain-key-mistakes");
+    let keys = dir.join("keys");
+    let keygen = ["keygen", "--out", keys.to_str().unwrap()];
+    for (extra, variables, code) in [
+        (&[][..], &[][..], 2),
+        (&["--password-env"], &[], 2),
+        (&["--password-env", VAR, "--unencrypted"], &[(VAR, "x")], 2),
+        (&["--password-env", VAR], &[], 1),
+        (&["--password-env", VAR], &[(VAR, "")], 1),
+    ] {
+        let output = run_with_env(&with(keygen.to_vec(), extra), variables);
+        assert_eq!(output.status.code(), Some(code), "{extra:?}");
+        assert!(!keys.exists(), "{extra:?}");
+    }
+
+    // A password for a key that is not encrypted is refused, not ignored.
+    assert!(run(&with(keygen.to_vec(), &["--unencrypted"]))
+        .status
+        .success());
+    let out = dir.join("pack.sig.json");
+    let output = run_with_env(
+        &[
+            "sign",
+            "--pack",
+            PACK,
+            "--key",
+            keys.join("signing-key.json").to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--password-env",
+            VAR,
+        ],
+        &[(VAR, "x")],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is not encrypted"));
+    assert!(!out.exists());
 }

@@ -149,11 +149,27 @@ signatures are standard base64 with padding.
 | `format` | Other fields |
 | --- | --- |
 | `knowledgeops-signing-key/1` | `key_id`, `ed25519_seed` (32 bytes), `ml_dsa_65_seed` (32 bytes) |
+| `knowledgeops-encrypted-signing-key/1` | `key_id`, `kdf`, `salt` (32 bytes), `cipher`, `nonce` (12 bytes), `ciphertext` (80 bytes) |
 | `knowledgeops-public-key/1` | `key_id`, `ed25519` (32 bytes), `ml_dsa_65` (1952 bytes) |
 | `knowledgeops-pack-signature/1` | `key_id`, `pack_root`, `ed25519` (64 bytes), `ml_dsa_65` (3309 bytes) |
 
 Missing, unknown and repeated fields, other formats, wrong lengths and trailing data are
 refused, and so is a key file whose `key_id` does not match its keys.
+
+**Encrypted private keys.** The password's UTF-8 bytes and a random salt go through Argon2id
+(RFC 9106, version 19) with 64 MiB of memory, 3 passes and 4 lanes, which gives a 32-byte
+AES-256-GCM key. The plaintext is the Ed25519 seed followed by the ML-DSA-65 seed, and
+`ciphertext` ends with the 16-byte tag. The associated data is the `format` string, one
+zero byte and the 32-byte key id. Each file has a fresh salt and nonce.
+
+`kdf` is always `argon2id-v19-m65536-t3-p4` and `cipher` is always `aes-256-gcm`. They are
+fixed by the format, and a file that names anything else is refused, so an edited file can
+neither weaken the derivation nor exhaust memory or time. Different settings need a new
+format version. These are the RFC 9106 settings for systems with limited memory. Argon2id
+makes each password guess need that memory, which limits guessing on GPUs; PBKDF2 does not.
+
+A plain key file and an encrypted one have different formats. A password given for a plain
+key is refused, and so is an encrypted key without a password.
 
 **Verification.** The checker supplies the public key; a signature file holds only the key
 id. `PackSignature::verify` requires the trusted key id, a strictly valid Ed25519 signature
@@ -163,12 +179,12 @@ then checked against that root like any other.
 **What it proves.** The holder of the private key signed this pack root. It does not prove
 that the vectors are the named model's output, and it carries no date or version order.
 
-**Libraries.** `ed25519-dalek` and the RustCrypto `ml-dsa` crate. Both are Rust without a C
-toolchain, and verification builds for `wasm32-unknown-unknown`. Key generation and signing
+**Libraries.** `ed25519-dalek` and the RustCrypto `ml-dsa`, `argon2` and `aes-gcm` crates. All
+are Rust without a C toolchain, and verification builds for `wasm32-unknown-unknown`. Key generation and signing
 need the operating system's random source and are left out of that build. `ml-dsa` is tested
 against the NIST ACVP and Wycheproof vectors but has not been independently audited.
 
-**Not included.** Encrypted private keys, key rotation, revocation and signing dates.
+**Not included.** Key rotation, revocation and signing dates.
 
 ## Ranking
 
