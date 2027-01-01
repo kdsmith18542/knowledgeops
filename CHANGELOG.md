@@ -4,6 +4,12 @@
 
 ### Added
 
+- Compact exact top-k certificates with authenticated pruning bounds:
+  `certify` writes a certificate and `verify-certificate` checks it with only the
+  certificate, query, `k` and a trusted root or signature, without the pack.
+- Authenticated pruning index in pack format 0.4. Its root (`index_root`) is committed
+  by the pack root; full verification recomputes it from the entries. Library modules
+  `index` and `certificate`.
 - Publisher signatures over the pack root, using Ed25519 and ML-DSA-65 together.
   `keygen` creates a key and `sign` writes a detached signature file.
 - Private keys encrypted under a password with Argon2id and AES-256-GCM, chosen with
@@ -45,10 +51,10 @@
 - **Breaking:** in the library, `Claim` replaces `parse_claimed`, `output_hits` and
   `QueryOutput`. `verify_claimed_retrieval`, `audit_retrieval` and `recompute::finish` take a
   `Claim`, and the fields of `ClaimedHit` are all required.
-- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.3`. Packs in
-  formats 0.1 and 0.2 are refused, and every pack root changes. Rebuild them with
-  `build` from the original entries and the same options, or recover the entries from
-  an old pack you trust:
+- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.4`. Packs in
+  formats 0.1, 0.2 and 0.3 are refused, and every pack root changes because the root
+  now includes `index_root`. Rebuild them with `build` from the original entries and
+  the same options, or recover the entries from an old pack you trust:
   `jq -c '.entries[] | {id, source, text, vector}' old-pack.json > entries.jsonl`.
 - **Breaking:** `verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`,
   `margin` and `audit-plan` require `--root`. `build` prints the pack root, and the

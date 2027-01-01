@@ -1,6 +1,6 @@
 {
   "format": "knowledgeops-retrieval-claim/1",
-  "pack_root": "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5",
+  "pack_root": "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d",
   "query_vector_sha256": "28896533c8fad542dafd53fa0a4aa3bb9d38d2671c446ea1f4891a3d2e51d379",
   "k": 3,
   "ranking": "cosine-exact/1",

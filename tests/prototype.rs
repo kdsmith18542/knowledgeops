@@ -11,7 +11,7 @@ use knowledgeops_pack::retrieval::{
 };
 
 /// Published root of `examples/quiltmesh-pack.json`.
-const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5";
+const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
 
 fn model(dim: usize) -> ModelBinding {
     ModelBinding {
@@ -283,7 +283,7 @@ fn rebuilt_forgery_is_refused_by_trusted_root() {
 fn pack_root_covers_every_header_field() {
     let pack = sample_pack();
     let root = published_root(&pack);
-    let edits: [fn(&mut Pack); 16] = [
+    let edits: [fn(&mut Pack); 17] = [
         |p| p.format.push('x'),
         |p| p.ranking.push('x'),
         |p| p.vector_encoding.push('x'),
@@ -300,6 +300,7 @@ fn pack_root_covers_every_header_field() {
         |p| p.roots.corpus_root = p.roots.leaf_root.clone(),
         |p| p.roots.vector_root = p.roots.leaf_root.clone(),
         |p| p.roots.leaf_root = p.roots.corpus_root.clone(),
+        |p| p.roots.index_root = p.roots.leaf_root.clone(),
     ];
     for (i, edit) in edits.iter().enumerate() {
         let mut changed = pack.clone();
@@ -341,7 +342,7 @@ fn inclusion_proof_is_bound_to_entry_count() {
 
 #[test]
 fn older_formats_are_refused() {
-    for version in ["0.1", "0.2"] {
+    for version in ["0.1", "0.2", "0.3"] {
         let mut value = serde_json::to_value(sample_pack()).unwrap();
         value["format"] = format!("knowledgeops-exact-pack/{version}").into();
         value.as_object_mut().unwrap().remove("ranking");

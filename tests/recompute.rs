@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const SEED: [u8; 32] = [7; 32];
-const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5";
+const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
 const QUILTMESH_PACK: &str = "examples/quiltmesh-pack.json";
 const QUILTMESH_QUERY: &str = "examples/quiltmesh-query.json";
 const QUILTMESH_CLAIMED: &str = "examples/quiltmesh-claimed.json";

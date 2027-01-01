@@ -1,5 +1,6 @@
 use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
 use knowledgeops_pack::bounds::{leaf_detection_probability, required_leaf_samples};
+use knowledgeops_pack::certificate::{verify_certificate, TopKCertificate};
 use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
 use knowledgeops_pack::merkle::{hex, parse_hex};
 use knowledgeops_pack::pack::{
@@ -29,6 +30,8 @@ fn usage() -> ! {
   verify --pack FILE --root HEX
   query --pack FILE --root HEX --query FILE --k N
   verify-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE
+  certify --pack FILE --root HEX --query FILE --k N
+  verify-certificate --certificate FILE --root HEX --query FILE --k N
   audit --pack FILE --root HEX --samples N --seed N
   audit-start --pack FILE --root HEX --samples N --out DIR [--query FILE --k N [--boundary N]] [--seed HEX]
   audit-finish --pack FILE --root HEX --challenge FILE --vectors FILE [--query FILE --claimed FILE]
@@ -140,6 +143,22 @@ fn options_of(command: &str) -> (&'static [&'static str], &'static [&'static str
             "--query",
             "--k",
             "--claimed",
+        ],
+        "certify" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--query",
+            "--k",
+        ],
+        "verify-certificate" => &[
+            "--certificate",
+            "--root",
+            "--signature",
+            "--trust",
+            "--query",
+            "--k",
         ],
         "audit" => &[
             "--pack",
@@ -594,6 +613,37 @@ fn main() {
             match verify_claimed_retrieval(&pack, &trusted, &query, k, &claimed) {
                 Ok(()) => {
                     println!("ok: claimed retrieval matches exact top-{k} ({RANKING})");
+                    Ok(())
+                }
+                Err(errors) => Err(errors.join("\n")),
+            }
+        })(),
+        "certify" => (|| {
+            let trusted = trusted_root(&args)?;
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
+            verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            let certificate = TopKCertificate::prove(&pack, &query, k)?;
+            println!("{}", serde_json::to_string_pretty(&certificate).unwrap());
+            Ok(())
+        })(),
+        "verify-certificate" => (|| {
+            let trusted = trusted_root(&args)?;
+            let certificate = TopKCertificate::from_json(&read_file(Path::new(
+                &args.required("--certificate"),
+            ))?)?;
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            match verify_certificate(&certificate, &trusted, &query, k) {
+                Ok(()) => {
+                    println!("ok: certificate proves exact top-{k} ({RANKING})");
                     Ok(())
                 }
                 Err(errors) => Err(errors.join("\n")),

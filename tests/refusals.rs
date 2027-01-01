@@ -1,5 +1,6 @@
 //! Packs, claims and command lines that are well formed but must be refused.
 
+use knowledgeops_pack::index::index_root;
 use knowledgeops_pack::merkle::{hash_domain, hex, merkle_root, parse_hex};
 use knowledgeops_pack::pack::{
     build_pack, leaf_proof, model_digest, verify_leaf_proof, verify_pack, Entry, ModelBinding,
@@ -9,7 +10,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5";
+const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
 const PACK: &str = "examples/quiltmesh-pack.json";
 const QUERY: &str = "examples/quiltmesh-query.json";
 const MINI: &str = "examples/mini-pack-entries.jsonl";
@@ -84,6 +85,7 @@ fn reseal(pack: &mut Pack) {
     pack.roots.vector_root = root(pack.entries.iter().map(vector).collect());
     let leaves = pack.entries.iter().map(|e| parse_hex(&e.leaf_sha256));
     pack.roots.leaf_root = root(leaves.map(Option::unwrap).collect());
+    pack.roots.index_root = hex(&index_root(&pack.entries, &pack.model));
     pack.roots.entry_count = pack.entries.len();
 }
 
@@ -192,6 +194,8 @@ fn complete_commands(out: &str) -> Vec<Vec<String>> {
         format!("verify --pack {PACK} --root {QUILTMESH_ROOT}"),
         format!("query --pack {PACK} --root {QUILTMESH_ROOT} --query {QUERY} --k 3"),
         format!("verify-retrieval --pack {PACK} --root {QUILTMESH_ROOT} --query {QUERY} --k 3 --claimed {claim}"),
+        format!("certify --pack {PACK} --root {QUILTMESH_ROOT} --query {QUERY} --k 3"),
+        format!("verify-certificate --certificate {PACK} --root {QUILTMESH_ROOT} --query {QUERY} --k 3"),
         format!("audit --pack {PACK} --root {QUILTMESH_ROOT} --samples 1"),
         format!("audit-start --pack {PACK} --root {QUILTMESH_ROOT} --samples 1 --out {out}"),
         format!("audit-finish --pack {PACK} --root {QUILTMESH_ROOT} --challenge {out} --vectors {out}"),

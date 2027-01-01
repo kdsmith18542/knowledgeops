@@ -46,14 +46,14 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
 DotProof is used as the pinned exact-embedding backend; it is not rewritten
 here. Samay is a separate project and not part of this design.
 
-## Pack prototype (format 0.3)
+## Pack prototype (format 0.4)
 
 Source: root Rust crate `knowledgeops-pack`, binary `kops-pack`.
 
 Implemented:
 
 - canonical JSON pack with model binding, per-entry text/vector/leaf SHA-256
-  hashes and corpus, vector and entry Merkle roots;
+  hashes, corpus, vector and entry Merkle roots and an authenticated pruning-index root;
 - one pack root over the whole pack, supplied by the checker (see
   [Pack root](#pack-root));
 - detached publisher signatures over the pack root (see
@@ -77,12 +77,12 @@ Implemented:
 - `bounds` helpers for random-leaf detection probability and required sample
   sizes (`src/bounds.rs`);
 - `margin` and `audit-plan` helpers for exact top-k boundary margins and
-  returned/boundary/sampled audit target selection (`src/policy.rs`).
+  returned/boundary/sampled audit target selection (`src/policy.rs`);
+- compact exact top-k certificates with authenticated pruning bounds
+  (`certify`, `verify-certificate`, `src/index.rs`, `src/certificate.rs`).
 
 Not yet implemented:
 
-- compact exact top-k certificate with authenticated bounds (check
-  authenticated-NN prior art before claiming novelty);
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
 - WebAssembly/MCP packaging.
@@ -113,8 +113,8 @@ The pack root is the domain-separated, length-prefixed SHA-256 hash
 4. `ranking` (UTF-8);
 5. `chunking` (UTF-8);
 6. `entry_count` (unsigned 64-bit little-endian);
-7. `corpus_root`, `vector_root` and `leaf_root`, each as its 64-character
-   lowercase hexadecimal string.
+7. `corpus_root`, `vector_root`, `leaf_root` and `index_root`, each as its
+   64-character lowercase hexadecimal string.
 
 **Trust.** The checker supplies the root from a source other than the pack. The
 root is not stored in the pack file. Library functions that verify take it as a
@@ -131,9 +131,10 @@ does not fix the number of entries. Inclusion proofs take the count from the
 header after the header has been checked against the trusted root.
 
 **Versions.** The format string is part of the root. Format 0.1 had no pack root,
-and format 0.2 had no `ranking` field and ranked by the raw dot product. Packs in
-both formats are refused and must be rebuilt from their entries. Merkle roots do not
-change between 0.2 and 0.3; the pack root does.
+format 0.2 had no `ranking` field and ranked by the raw dot product, and format 0.3
+had no authenticated pruning-index root. Packs in all older formats are refused and
+must be rebuilt from their entries. Merkle roots do not change between 0.2 and 0.3;
+0.4 adds `index_root` and changes the pack root.
 
 ## Pack signatures
 
@@ -337,6 +338,60 @@ show where a falsified entry is. `margin` and `audit-plan` report it for informa
   vector. `texts_at_token_limit` lists entries that reach it.
 - That texts are true, complete or well chosen, or that the named model is a good one.
 
+## Compact top-k certificates
+
+Source: `src/index.rs` and `src/certificate.rs`. A certificate proves that a claimed
+ranking is the exact top-k for a trusted pack root and query without supplying every
+entry. It uses authenticated bounds committed by the pack root.
+
+**Index.** Format 0.4 adds `index_root` to the pack header and root. It is the root
+of a deterministic binary spatial tree over the entries. Leaves commit one entry's
+entry-leaf hash and vector bounds; internal nodes commit their two child hashes,
+entry count, smallest id, coordinate-wise `min`/`max` of every vector below them,
+and bounds on the squared Euclidean norm (`min_norm_squared` to
+`max_norm_squared`). Splits choose the coordinate with the largest spread and divide
+at the median, with id as the tie-break, so the tree is deterministic and groups
+similar vectors.
+
+**Node hash.** Leaves and internal nodes use
+`hash_domain` under `knowledgeops:index-leaf:v1` and
+`knowledgeops:index-node:v1`. The node fields are length-prefixed; fields are the
+entry leaf or child hashes, count, `min_id`, both norm bounds, and the encoded
+minimum and maximum vectors.
+
+**Bound.** For a query `q`, a node's box gives an exact upper bound on each entry's
+dot product with `q`: for each coordinate take the maximum if `q_j >= 0`, otherwise
+the minimum, and sum. If that dot bound is positive, divide by the square root of
+`min_norm_squared`; if negative, by the square root of `max_norm_squared`. The query
+norm cancels when comparing with the k-th score. Both sides are compared by squaring
+as exact 384-bit integers. A node can be pruned only when this bound is **strictly**
+below the k-th cosine, so ties at the boundary must be opened and their ids checked.
+
+**Certificate.** One JSON object (`knowledgeops-top-k-certificate/1`) holds the pack
+header, the [claimed result](#claimed-results) (`knowledgeops-retrieval-claim/1`) and a
+proof tree. A pruned proof node carries only its committed index-node record; an
+opened internal node carries both children; an opened leaf carries the full entry. The
+verifier checks the header against the trusted root, checks the claim's root, query
+hash, `k` and ranking, walks the proof against `index_root`, checks every opened entry
+against the model and entry hashes and its index leaf, checks every hit's id, source
+and exact score, checks hit order and `ties_beyond_k`, checks every opened non-hit
+ranks after the k-th, checks every pruned node's bound is strictly below the k-th
+score, and checks that opened leaves plus pruned counts equal `entry_count`. It needs
+no pack file.
+
+**Trust and limits.** `verify` recomputes the index root from the full entries and
+rejects a mismatch, so a full pack check verifies the index construction. A compact
+certificate checker has only the committed bounds from the trusted pack root: it
+checks that the proof uses those bounds correctly but cannot recompute the bounds
+without the entries. It proves retrieval correctness relative to the committed pack
+vectors, not that those vectors match the named embedding model (use
+[recomputed audits](#recomputed-audits) for that) or that the text is true. The
+certificate opens returned entries and tied boundary entries; its size depends on how
+much of the tree can be pruned, and there is no size bound in the worst case. This is
+an authenticated-search/pruning construction related to authenticated nearest-neighbor
+work (V3DB, VISTA, VIDA) and `ultrafine`'s deterministic exact-search pruning; it is
+not claimed as a new generic authenticated-NN primitive.
+
 ## Quick start
 
 ```sh
@@ -349,6 +404,10 @@ cargo run --quiet -- verify --pack /tmp/pack.json --root "$ROOT"
 cargo run --quiet -- query \
   --pack /tmp/pack.json --root "$ROOT" --query examples/query.json --k 2
 cargo run --quiet -- audit --pack /tmp/pack.json --root "$ROOT" --samples 4 --seed 7
+cargo run --quiet -- certify --pack /tmp/pack.json --root "$ROOT" \
+  --query examples/query.json --k 2 > /tmp/certificate.json
+cargo run --quiet -- verify-certificate --certificate /tmp/certificate.json \
+  --root "$ROOT" --query examples/query.json --k 2
 ```
 
 ## Non-goals

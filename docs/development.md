@@ -4,13 +4,14 @@
 
 | Path | Contents |
 | --- | --- |
-| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, exact integer retrieval, audits, DotProof adapter and bounds |
+| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, authenticated pruning index, compact top-k certificates, exact integer retrieval, audits, DotProof adapter and bounds |
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
 | `tests/recompute.rs` | Recomputed audits, with a stand-in for the model: false vectors, incomplete answers, picks and odds |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
 | `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/refusals.rs` | Malformed packs, claims and command lines that must be refused |
+| `tests/certificate.rs` | Compact top-k certificates, bounds, refusals and the certificate CLI |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
@@ -37,10 +38,11 @@ vectors; model/config/tokenizer SHA-256 values match DotProof's pinned hashes.
 It is a small 4-snippet fixture, not a claim about retrieval quality on a full
 corpus. The source snippets are in `examples/quiltmesh-snippets.jsonl`. The query is in
 `examples/quiltmesh-query.json` as a vector only. Its text was not recorded, so that vector
-cannot be recomputed.
+cannot be recomputed. The pack is format 0.4, including `index_root` for compact
+certificates.
 
 Its pack root is
-`5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5`.
+`08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d`.
 When the fixture changes, update this value, the README, `QUILTMESH_ROOT` in the test
 files and `ROOT` in `.github/workflows/recompute.yml`, write
 `examples/quiltmesh-claimed.json` again with `query`, and sign the new root with the

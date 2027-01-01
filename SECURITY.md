@@ -22,8 +22,8 @@ Certificates; design notes are in [docs/design.md](docs/design.md). Useful
 reports at this stage include:
 
 - cryptographic or protocol weaknesses in pack manifests, Merkle proofs,
-  commitments, pack signatures, key files, exact integer retrieval, sampling audits or claimed-retrieval
-  verification
+  commitments, pack signatures, key files, authenticated pruning bounds, compact top-k
+  certificates, exact integer retrieval, sampling audits or claimed-retrieval verification
 - tampering, scale or denial-of-service issues in the prototype CLI
 - broken repository checks or CI workflows that could be bypassed
 - misleading claims about implemented or verified behavior
@@ -47,6 +47,13 @@ reports at this stage include:
 - A valid signature shows that the holder of the private key signed the pack. Neither a
   signature nor a matching pack root shows that the vectors are the named model's
   output for its text; only a recomputed audit does, for the entries it picks.
+- A compact top-k certificate is checked against the pruning-index bounds committed by
+  the trusted pack root. Full `verify` recomputes the index from the entries and rejects
+  a mismatch, but a standalone compact verifier cannot recompute those bounds without
+  the entries. A compact certificate shows retrieval correctness relative to the
+  committed pack, not embedding fidelity or truthfulness, and its size is not bounded
+  in the worst case. `audit-start`/`audit-finish` recompute embeddings only for picked
+  entries.
 - Signatures carry no date, and a publisher's older pack keeps a valid signature. A
   checker who needs the current version must learn its root from the publisher.
 - Encryption protects a private key file only while it is stored. Anyone who gets the

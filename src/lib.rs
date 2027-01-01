@@ -1,6 +1,8 @@
 pub mod audit;
 pub mod bounds;
+pub mod certificate;
 pub mod dotproof;
+pub mod index;
 pub mod merkle;
 pub mod pack;
 pub mod policy;
