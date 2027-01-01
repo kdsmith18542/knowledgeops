@@ -1,0 +1,25 @@
+{
+  "schema_version": "0.2.0",
+  "query_case_id": "qcase_example",
+  "suite_id": "suite_example",
+  "question": "What is the maximum operating temperature of product X?",
+  "locale": "en",
+  "query_class": "exact_lookup",
+  "critical": true,
+  "persona": "public-reader",
+  "evidence_anchors": [
+    {
+      "document": "specs/product.md",
+      "heading_path": [
+        "Product X",
+        "Limits"
+      ],
+      "quote": "The maximum operating temperature is 95 °C.",
+      "quote_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST"
+    }
+  ],
+  "expected_answer": null,
+  "confirmed_by": "reviewer-1",
+  "confirmed_against_revision": "srev_old",
+  "confirmed_at": "2026-12-31T00:00:00Z"
+}

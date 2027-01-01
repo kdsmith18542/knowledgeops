@@ -1,19 +1,21 @@
-# ADR-0005 — PostgreSQL and Content-Addressed Blob Storage First
+# ADR-0005 — Files First, PostgreSQL When Releases Need It
 
 - Status: Proposed
 - Date: 2026-12-31
+- Revised in 0.2.0. The 0.1.0 version proposed PostgreSQL from the start.
 
 ## Context
 
-The platform needs transactional metadata, searchable claims, relational dependency edges, and potentially large immutable artifacts. The first target is a practical single-node deployment.
+The MVP is one command that reads two folders and writes a report. It has no concurrent users, live release or jobs to coordinate. Requiring a database would make it harder to try and to run in CI. Release switching in Phase 3 does need transactions.
 
 ## Decision
 
-Use PostgreSQL for metadata and relational records, pgvector as the first optional vector backend, PostgreSQL full-text search for lexical retrieval, and a content-addressed local filesystem blob store. Keep an object-store interface for future S3-compatible implementations. Do not require a separate graph database or queue in MVP.
+Store MVP records as JSON and content as files named by hash. Introduce PostgreSQL in Phase 3 for projects, jobs, approvals and the active release. Keep large content in the file store, with an interface for later S3-compatible storage. Use pgvector as the first optional vector backend. Do not require a graph database or a separate queue.
 
 ## Consequences
 
-- Minimal operational footprint for a single node.
-- pgvector remains an adapter, not a domain dependency.
-- Blob backup/restore and metadata consistency must be documented.
-- Revisit if corpus size, concurrency, or query load exceed measured limits.
+- The MVP runs without installing a service.
+- The same JSON records are imported into PostgreSQL later, so contracts must be stable and versioned.
+- Searching across many past runs is limited until Phase 3.
+- PostgreSQL's built-in ranking is not BM25. Compare `pg_textsearch` or an in-process index if keyword search moves into the database.
+- Starting with PostgreSQL remains possible if the maintainer prefers it; it changes setup and not the checks.

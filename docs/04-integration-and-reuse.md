@@ -2,7 +2,9 @@
 
 ## 1. Purpose
 
-Prevent duplicated development across the user's GitHub portfolio. This document is a product ownership map: the new platform owns only the knowledge-evolution, adaptive retrieval, mutation/evaluation, and release-engineering capabilities that are not already owned by another project.
+Prevent duplicated development across the maintainer's projects, and make those projects the first users of this one. This platform owns the update check, test-label maintenance, and release records. Mutation testing, claims and retrieval optimization are later and partly conditional.
+
+Every integration here is optional. The public product works with other applications and model servers through the same contracts. This list covers public projects only.
 
 ## 2. Repository review basis
 
@@ -55,15 +57,31 @@ Do not fork PCARA internals or import its Rust crates as an early hard dependenc
 
 PCARA's graph represents code entities (files, symbols, modules, routes, packages) and code relationships. The new platform's knowledge graph represents sources, evidence, claims, temporal relations, conflicts, retrieval artifacts, and tests. It may link to PCARA graph IDs but must not overload PCARA node/edge kinds to represent all knowledge semantics.
 
-## 5. Embedding and inference integration
+## 5. Applications and model servers
 
-Define provider-neutral interfaces inside the new platform. Initial adapters may target:
-- PCARA AI embedding/model provider boundary;
-- QuiltMesh embedding endpoint and local model service;
-- OpenAI-compatible endpoints exposed by GoEdgeInfer or other local inference gateways;
-- Skippy-compatible local serving endpoints where available.
+### First applications to check
 
-The core runtime must not know which project produced an embedding. It records provider ID, model ID/revision, tokenizer/pooling/normalization metadata, dimensionality, and request policy. Changing embedding models requires an explicit index rebuild/migration plan; vectors from incompatible spaces must never be mixed.
+The first target is a local search tool run by the maintainer, connected through the local-command adapter. At least one application the maintainer did not write must also be connected before the MVP is complete.
+
+An application may return a document path but no document version. The adapter reports such gaps and matches the returned text itself.
+
+[rnd](https://github.com/kdsmith18542/rnd) searches documents and notes kept in rnd, not an ordinary folder, so it is not a first target. It offers its tools over MCP, which makes it a candidate for testing the later MCP adapter.
+
+### Model servers
+
+The MVP needs no model. Later phases use standard endpoints (see `02-system-architecture.md`, section 5). Status below comes from reading the public repositories on 31 December 2026, not from running them.
+
+| Project | Chat | Embeddings | Reranking | Licence | Plan |
+|---|---|---|---|---|---|
+| [Skippy-QM](https://github.com/kdsmith18542/Skippy-QM) | `/v1/chat/completions` | `/v1/embeddings` | `/v1/rerank` | AGPL-3.0 | Test first: it documents all three standard endpoints |
+| [QuiltMesh](https://github.com/kdsmith18542/quiltmesh) | Through its own app and daemon | `POST /api/models/{id}/embeddings`, local, with access checks | Not found | AGPL-3.0 | Needs its own small adapter; only if Skippy-QM is not enough |
+| [GoEdgeInfer](https://github.com/kdsmith18542/GoEdgeInfer) | `/v1/chat/completions` through its separate gateway | `/v1/embeddings` is planned, not available | Not found | MIT | Chat only for now |
+
+Rules:
+- Test every model feature with at least one unrelated server as well.
+- Calling an AGPL server over HTTP is different from including its code. Do not bundle or link one until the product licence is chosen and the effect is understood.
+- Use private local modes by default. A shared or distributed mode sends text to other machines and needs explicit permission.
+- Record server, model and revision, tokenizer, pooling, normalization and dimensions. Never mix vectors from different models; changing the model means rebuilding the index.
 
 ## 6. VibeCosystem license and fork treatment
 
@@ -89,7 +107,7 @@ Implications:
 
 ## 8. Explicit no-duplication list
 
-The new platform must not implement:
+This platform must not implement:
 - general multi-agent coordination or agent memory;
 - code graph extraction from scratch;
 - general-purpose task/build graph orchestration;
@@ -99,9 +117,15 @@ The new platform must not implement:
 - a general project portfolio dashboard;
 - a generic LLM tracing/observability platform.
 
-## 9. Unresolved reuse questions
+## 9. Reuse questions
 
-- Whether PCARA will publish a separately versioned stable library for its evidence primitives or keep JSON contracts as the only integration boundary.
-- Whether QuiltMesh exposes a stable external embedding endpoint suitable for production adapter use.
-- Whether GoEdgeInfer will expose a stable embedding API in addition to chat/tool-call handling.
-- Whether DotProof's supported deterministic inference can cover any specific retrieval/generation path without overstating what the receipt proves.
+Answered by reading the code and documentation:
+- QuiltMesh has a local embedding endpoint, but not in the standard format.
+- GoEdgeInfer does not offer embeddings yet.
+- Skippy-QM documents standard embedding and reranking endpoints.
+
+Still open:
+- whether PCARA will publish its evidence types as a separate library or keep JSON contracts as the only boundary;
+- whether Skippy-QM's endpoints behave as documented under this product's conformance tests;
+- whether any supported DotProof path is useful here without overstating what its receipt proves;
+- which licence this project will use.

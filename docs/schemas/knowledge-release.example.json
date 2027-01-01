@@ -1,23 +1,37 @@
 {
-  "schema_version": "0.1.0",
+  "schema_version": "0.2.0",
   "release_id": "rel_example",
   "project_id": "proj_example",
   "created_at": "2026-12-31T00:00:00Z",
   "inputs": {
-    "source_revision_ids": ["srev_example"],
-    "compiler_manifest_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
-    "evidence_set_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
-    "index_artifacts": ["idx_example"],
-    "retrieval_policy_id": "pol_hybrid_v1",
-    "evaluation_suite_ids": ["suite_baseline_v1"]
+    "old_revision": {
+      "source_revision_id": "srev_old",
+      "digest": "sha256:REPLACE_WITH_64_HEX_DIGEST"
+    },
+    "new_revision": {
+      "source_revision_id": "srev_new",
+      "digest": "sha256:REPLACE_WITH_64_HEX_DIGEST"
+    },
+    "suite": {
+      "suite_id": "suite_example",
+      "version": 3,
+      "digest": "sha256:REPLACE_WITH_64_HEX_DIGEST"
+    }
   },
-  "software": { "platform_version": "0.1.0", "schema_version": "0.1.0" },
-  "results": {
-    "hard_gates": "passed",
-    "quality_gates": "pending",
-    "operational_gates": "pending"
+  "rules": {
+    "reader": "reader-v1",
+    "section_alignment": "align-v1"
+  },
+  "target": {
+    "adapter": "local-command",
+    "reported_version": null,
+    "reported_configuration_digest": null
+  },
+  "software": {
+    "platform_version": "0.2.0"
   },
   "reproducibility": "procedurally_reproducible",
-  "status": "candidate",
-  "limitations": []
+  "limitations": [
+    "target_did_not_report_version"
+  ]
 }

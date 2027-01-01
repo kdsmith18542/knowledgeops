@@ -2,141 +2,139 @@
 
 ## 1. Purpose
 
-Treat source/evidence/index/retrieval changes as a versioned release process. A release is an immutable bundle of the knowledge and retrieval configuration that is allowed to serve queries.
+Treat document, index and retrieval changes as a versioned release process. The MVP records and checks a candidate. Phase 3 adds switching the live version and rollback.
 
-## 2. Release contents
+## 2. Three separate records
 
-A release manifest should pin:
-- project and release ID;
-- source snapshot IDs and digests;
-- connector versions and native source revisions;
-- compiler/parser/extractor versions and configuration digests;
-- evidence and claim set digest;
-- retrieval unit/chunking profile;
-- embedding provider/model/revision, tokenizer, pooling, normalization, and dimensions;
-- lexical/vector index artifact identifiers and digests;
-- vector backend and index parameters;
-- retrieval policy ID/version and optimizer provenance;
-- generator provider/model and prompt/template digest, if generation is included;
-- evaluation suite IDs/versions and mutation suite/operator versions;
-- evaluation run IDs and gate results;
-- software build version and dependency lock digest;
-- security/access policy digest;
-- artifact storage locators and encryption metadata;
-- completeness/limitations and reproducibility status.
+| Record | Contents | Can change? |
+|---|---|---|
+| **Release manifest** | What the candidate is made of | Never |
+| **Check result** | One run of the checks on a manifest, with findings and gate results | Never; a new run adds a new result |
+| **Release event** | Approval, promotion, replacement, rollback or withdrawal | Append-only |
 
-## 3. Release state machine
+A manifest contains no status, scores or gate results, because those arrive after it is written. Current status is worked out from the events.
 
-```mermaid
-stateDiagram-v2
-    [*] --> Draft
-    Draft --> Building
-    Building --> Evaluating
-    Evaluating --> Rejected
-    Evaluating --> Candidate
-    Candidate --> Approved
-    Approved --> Shadow
-    Shadow --> Canary
-    Canary --> Promoted
-    Canary --> RolledBack
-    Promoted --> RolledBack
-    Rejected --> [*]
-    RolledBack --> [*]
-```
+## 3. Release manifest
 
-For the initial MVP, `Shadow`, `Canary`, and automated promotion may be represented as planned states but not implemented. Manual single-node promotion and pointer rollback are sufficient.
+MVP:
+- schema version and release ID;
+- old and new document revision digests, and Git commits if known;
+- reader and section-alignment versions;
+- target adapter, and the target's own version and configuration as it reports them;
+- test suite ID, version and digest;
+- software version;
+- completeness and limitations.
 
-## 4. Candidate build process
+When the platform builds the index itself (later), also pin:
+- chunking profile;
+- embedding provider, model revision, tokenizer, pooling, normalization and dimensions;
+- a digest of the stored vectors and the index settings;
+- retrieval configuration, and generator and prompt digests if used;
+- access-policy digest.
 
-1. Pin inputs and configuration.
-2. Build candidate evidence set.
-3. Build candidate retrieval units and indexes in isolation.
-4. Run candidate validation and integrity checks.
-5. Execute fixed baseline and candidate query workloads.
-6. Run affected regression tests and required mutation tests.
-7. Calculate quality, cost, latency, completeness, and security gates.
-8. Generate immutable release manifest and report.
-9. Require approval according to project policy.
+An approximate vector index can differ between builds from the same input. Hash the vectors and settings, not the index file. Use exact search first, and measure an approximate index against it before relying on it.
 
-Candidate artifacts must never overwrite the active release while building or evaluating.
+If the target cannot report its version or configuration, record that as a limitation. The result then applies only to the responses that were recorded.
+
+## 4. Check result
+
+- manifest digest;
+- time, actor and run ID;
+- outcome;
+- gate results with the measured value, threshold and number of tests;
+- test counts by class;
+- findings;
+- digest of the saved target responses.
+
+| Outcome | Exit code | Meaning |
+|---|---|---|
+| `pass` | 0 | Every required check ran and passed |
+| `fail` | 1 | At least one gate failed |
+| `incomplete` | 2 | No gate failed, but a required check or label review is missing |
+| `error` | 3 | The run could not be completed |
 
 ## 5. Gate model
 
-Gates have severity and policy scope.
-
 ### Hard gates
-- source/artifact digest mismatch;
-- schema validation failure;
-- missing provenance where required;
-- unauthorized evidence exposure;
-- prohibited provider egress;
-- required security/mutation test failure;
-- index/model metadata incompatibility;
-- critical query class below its minimum threshold;
-- artifact not available or manifest not verifiable.
+- permission leak;
+- critical stable test lost its evidence;
+- outdated evidence returned for a critical test;
+- digest mismatch or invalid schema.
+
+A required check that did not run makes the result incomplete.
 
 ### Quality gates
-- aggregate retrieval/answer metrics;
-- per-query-class metrics;
-- temporal/conflict/abstention performance;
-- evidence coverage;
-- regression delta compared with baseline.
+- drop in recall@K on stable tests;
+- number of tests waiting for review.
 
-### Operational gates
-- latency and cost limits;
-- worker resource budgets;
-- timeout/error rates;
-- availability of configured adapters.
+### Later gates
+- answer, temporal, conflict and abstention results;
+- latency, cost and error limits;
+- prohibited provider egress;
+- incompatible index or model metadata.
 
-A weighted overall score must never override a hard gate.
+Default numbers are in `12-research-and-benchmark-plan.md`, section 6. A project can change them, and the values used are stored with the result. An average score never overrides a hard gate.
 
-## 6. Promotion and active pointer
+## 6. Release states (Phase 3)
 
-Promotion is a separate explicit operation that updates the active release pointer. It must:
-- verify approved release state;
-- verify artifact digests before activation;
-- write an immutable promotion event;
-- record actor, time, target environment, old release and new release;
-- retain the old active pointer for rollback;
-- prevent a concurrent stale promotion from overwriting a newer release (optimistic concurrency/version check).
+```mermaid
+stateDiagram-v2
+    [*] --> Candidate
+    Candidate --> Rejected
+    Candidate --> Approved
+    Approved --> Active: promote
+    Active --> Superseded: newer release promoted
+    Active --> RolledBack: rolled back
+    Superseded --> Active: roll back to this release
+    RolledBack --> Approved: new check and approval
+    Superseded --> Withdrawn
+    RolledBack --> Withdrawn
+    Approved --> Withdrawn
+    Rejected --> [*]
+    Withdrawn --> [*]
+```
 
-## 7. Rollback
+- Only one release is active in an environment.
+- A rolled-back release is not a dead end. It needs a new check and approval before it can be active again.
+- `Withdrawn` means the release may not be used again, for example after required erasure.
+- Shadow and canary are rollout modes of an approved release in Phase 7, not extra lifecycle states.
 
-Rollback sets the active pointer to a previously approved release. It does not edit the previous manifest. Rollback may be blocked if a release's source content has been legally erased or a security revocation applies; in that case show the exact reason and require a new safe build.
+## 7. Promotion (Phase 3)
 
-## 8. Shadow and canary behavior
+Promotion is an explicit operation that changes the active version. It must:
+- require an approval and a passing check result for the same manifest;
+- verify digests first;
+- record actor, time, environment, and old and new release;
+- keep the old release available;
+- reject a stale promotion when another release became active in the meantime.
 
-P1/P2:
-- Shadow candidate policies on a sampled workload without changing user-visible responses.
-- Store candidate metrics and policy traces with privacy-safe identifiers.
-- Canary only on eligible traffic after hard security gates pass.
-- Limit traffic percentage, duration, and data classes.
-- Automatically roll back if hard thresholds fail.
-- Keep exploration disabled for sensitive or regulated projects unless explicitly allowed.
+The platform can only switch a target that offers a way to do so, such as an index alias. For other targets it records the decision and the user performs the switch.
 
-## 9. Reproducibility tiers
+## 8. Rollback (Phase 3)
 
-- `bitwise_reproducible`: all relevant outputs deterministic under pinned environment.
-- `artifact_reproducible`: exact artifacts are retained and verifiable, but rebuild may differ.
-- `procedurally_reproducible`: inputs/configuration are pinned and re-execution is possible, but external model/provider nondeterminism may differ.
-- `partially_reproducible`: one or more required inputs have been erased or are unavailable.
-- `not_reproducible`: insufficient metadata/artifacts.
+Rollback makes an earlier approved release active. It never edits a manifest. It is blocked when that release's content was erased or its access was revoked. In that case show the reason and require a new build.
 
-Do not claim bitwise reproducibility for stochastic hosted model APIs.
+## 9. Shadow and canary (Phase 7)
 
-## 10. Release diff
+- Run candidates on sampled questions without changing what users see.
+- Use canary only after hard gates pass, with limits on traffic, duration and data classes.
+- Roll back automatically when a hard threshold fails.
+- Keep both off for sensitive projects unless explicitly allowed.
 
-Compare releases by dimensions:
-- source revision changes;
-- evidence/claim additions, withdrawals, modifications, conflicts;
-- extraction/chunking changes;
-- embedding model/index changes;
-- retrieval policy changes;
-- generator/prompt changes;
-- test suite/evaluator changes;
-- metrics deltas and gate status;
-- permissions/egress/retention changes.
+## 10. Reproducibility levels
 
-## 11. MVP release scope
+- `bitwise_reproducible`: all relevant outputs are identical in a pinned environment.
+- `artifact_reproducible`: exact artifacts are kept and verifiable, but a rebuild may differ.
+- `procedurally_reproducible`: inputs and configuration are pinned, but external behavior may differ.
+- `partially_reproducible`: some required inputs were erased or are unavailable.
+- `not_reproducible`: information is missing.
 
-Implement immutable manifest, isolated candidate index, baseline/candidate evaluation, hard gates, manual promote, active pointer, and pointer rollback. Defer automated canary routing until runtime instrumentation and access-control tests are proven.
+With saved responses, the report is reproducible even when the live application is not. Do not claim bitwise reproducibility for hosted model APIs.
+
+## 11. Comparing releases (Phase 3)
+
+Compare documents, sections, test classes, target configuration, suites, evaluator versions, findings, metrics and permissions. Later add embedding, index, prompt and claim changes.
+
+## 12. MVP scope
+
+Implement the manifest, check result, gates, exit codes and reports. Live switching, approval, rollback and canary are later phases.

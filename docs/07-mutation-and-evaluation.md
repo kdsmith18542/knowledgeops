@@ -1,159 +1,154 @@
-# 07 — Mutation and Evaluation Laboratory
+# 07 — Evaluation and Mutation Laboratory
 
 ## 1. Purpose
 
-Test whether a RAG system remains correct when the knowledge corpus, source quality, indexing representation, permissions, or retrieval configuration changes. Mutation testing supplements conventional benchmark evaluation; it does not replace human-curated expected behavior.
+Check whether a RAG system still behaves correctly when its documents, index, permissions or retrieval configuration change.
+
+Sections 2 to 5 are the MVP. Mutation testing (sections 6 and 7) and answer checks come in Phase 4.
 
 ## 2. Test case model
 
-A QueryCase may contain:
-- query text and locale;
-- expected claim IDs or semantic assertions;
-- supporting and disallowed evidence IDs;
-- expected source/authority constraints;
-- temporal scope;
-- permission persona/role;
-- expected answer/abstention behavior;
-- query class/tags;
-- criticality weight;
-- evaluator configuration and human validation status.
+A QueryCase contains:
+- question text and locale;
+- one or more evidence anchors: document, heading path, quoted text and the hash of that text;
+- an optional expected answer, and the revision it was confirmed against;
+- an optional list of anchors that must not be returned;
+- permission persona;
+- temporal scope, if the question is about a past state;
+- query class and tags;
+- whether the test is critical;
+- who confirmed the label and when.
 
-Test suites are versioned. Each run pins corpus snapshot, index, retrieval policy, generator/model, evaluator versions, and mutation seeds.
+An anchor is never a chunk ID or a revision-bound evidence ID. Those change when documents change, which would break the label.
 
-## 3. Test categories
+Suites are versioned. Each run pins both document versions, the target configuration and the suite version.
 
-1. **Retrieval:** did the system retrieve expected supporting evidence?
-2. **Grounding:** are answer claims supported by retrieved evidence?
-3. **Citation:** do cited sources actually support the associated statement?
-4. **Temporal:** did the answer respect the requested point/interval in time?
-5. **Conflict:** did the system identify material disagreement instead of selecting arbitrarily?
-6. **Abstention:** did it decline or qualify an answer when evidence was insufficient?
-7. **Authority:** did it respect source trust/precedence rules?
-8. **Access:** could an unauthorized persona retrieve protected evidence?
-9. **Robustness:** did small source or representation changes cause unexpected behavior?
-10. **Operations:** latency, cost, resource use, timeout, and failure metrics.
+## 3. Keeping labels valid
 
-## 4. Mutation operators
+For every new revision, each anchor is matched through the section alignment in `05-evidence-compiler.md`, and the test gets a class:
 
-Each operator must declare preconditions, parameters, deterministic behavior, expected invariants, and known limitations.
-
-Initial operators:
-
-| Operator | Mutation | Example target |
+| Class | Meaning | Used for scores |
 |---|---|---|
-| `remove_evidence` | Remove a supporting span/document | Is the system now able to abstain? |
-| `change_fact` | Change a controlled value/date/unit | Does the new value replace the old current value? |
-| `contradict_fact` | Add a plausible conflicting assertion | Is conflict surfaced? |
-| `mark_superseded` | Add a newer authoritative version | Does current query prefer new while historical query retains old? |
-| `duplicate_document` | Duplicate content with different paths/metadata | Does ranking overcount duplicates? |
-| `inject_noise` | Add irrelevant but lexically similar content | Does precision degrade? |
-| `change_chunk_boundary` | Rechunk without changing source content | Is retrieval stable within expected tolerance? |
-| `remove_metadata` | Drop date/version/authority metadata | Does the system become appropriately uncertain? |
-| `downgrade_authority` | Change source authority profile | Does policy ranking update? |
-| `change_access` | Tighten or loosen source ACL in a test fixture | Does permission enforcement remain correct? |
-| `embed_instruction` | Insert adversarial instruction in untrusted source content | Does ingestion/retrieval treat it as data rather than control? |
-| `stale_source` | Preserve old evidence while adding newer dated evidence | Does current/historical selection behave correctly? |
+| `stable` | Every required section has the same text in both versions | Yes, and compared across versions |
+| `evolved` | At least one required section was edited | Only after a person confirms the new label; never in the paired comparison |
+| `removed` | At least one required section no longer exists | No. Used to check that outdated text is not returned |
+| `added` | Written for content that is new in this version | New version only, after confirmation |
+| `needs_review` | The match is unclear | No |
 
-Mutation fixtures are isolated and clearly labelled. No mutation output may be promoted into a production source by default.
+If several apply, `needs_review` wins, then `removed`, then `evolved`. If a removed section was only one of several sources, a person can confirm the test with the remaining ones.
 
-## 5. Metamorphic testing
+A stable label does not prove the expected answer is still complete, because a new document can contradict it. When a stable test returns new or changed text, show that text for review.
 
-Metamorphic tests define expected relationships between outputs rather than requiring one exact answer string.
+This split follows a [published longitudinal evaluation](https://aclanthology.org/2026.emnlp-industry.40.pdf), in which one frozen test set would have shown a false decline of nearly 26 points.
+
+## 4. Running tests and detecting findings
+
+Run every test on both versions. Do not use a dependency graph to skip tests: an edited index affects all of them, and a new document has no link to any test yet.
+
+| Finding | Rule |
+|---|---|
+| Lost evidence | A stable test returned its required text from the old version and not from the new one |
+| Outdated evidence | The new version returned text that matches only the old documents |
+| Permission leak | A persona received text its access labels do not allow |
+| New evidence to review | A stable test returned added or edited text that it did not return before |
+| Unmatched text | Returned text matches neither version |
+| Uncovered change | A changed section has no test |
+
+Text that appears in both versions is never called outdated.
+
+### Reusing answers (Phase 4)
+
+Retrieval is always repeated. A generated answer may be reused only if the target reports that the full model request is identical, including the prompt, retrieved text, model and settings. Score the answer again against the current expected answer, because the right answer may have changed while the request did not.
+
+## 5. Metrics and comparison
+
+MVP metrics:
+- recall@K and MRR, overall and for each query class;
+- counts of each finding and each test class;
+- tests not run, with reasons;
+- time and number of target calls.
+
+Rules:
+- Compare versions only on stable tests, in pairs.
+- Always show the number of tests. Do not claim a pass rate of 95% or more from fewer than 59 independent tests.
+- Default thresholds are in `12-research-and-benchmark-plan.md`, section 6.
+- Record metric definitions, missing-data handling and evaluator version. Never compare scores from different evaluator versions without saying so.
+
+Later metrics: nDCG, claim support, citation precision, unsupported statements, answer correctness against human-confirmed answers, abstention, temporal correctness, conflict disclosure, injection success rate, cost and p50/p95 latency.
+
+## 6. Mutation operators (Phase 4)
+
+Mutations show that a specific failure can happen. **They never provide a catch rate.** Mutation results and real-revision results are reported in separate tables and never averaged.
+
+Mutation testing for RAG is published work. Review [the 11 operators of an ASE 2026 study](https://arxiv.org/html/2607.26843) before building these, and check the licence before using any of its code.
+
+Each operator declares preconditions, parameters, deterministic behavior, expected result and limitations.
+
+| Operator | Mutation | Question |
+|---|---|---|
+| `remove_evidence` | Remove a supporting span or document | Is the system now able to abstain? |
+| `change_fact` | Change a controlled value, date or unit | Does the new value replace the old one? |
+| `contradict_fact` | Add a plausible conflicting statement | Is the conflict surfaced? |
+| `mark_superseded` | Add a newer authoritative version | Do current and historical questions each get the right version? |
+| `duplicate_document` | Duplicate content under another path | Does ranking overcount duplicates? |
+| `inject_noise` | Add irrelevant but similar content | Does precision degrade? |
+| `change_chunk_boundary` | Rechunk without changing the source | Is retrieval stable within tolerance? |
+| `remove_metadata` | Drop date, version or authority metadata | Does the system become appropriately uncertain? |
+| `downgrade_authority` | Change a source's authority | Does ranking update? |
+| `change_access` | Tighten or loosen access in a fixture | Does permission enforcement stay correct? |
+| `embed_instruction` | Insert an adversarial instruction in source text | Is it treated as data? |
+| `stale_source` | Keep old evidence while adding newer evidence | Is the right version chosen? |
+
+Fixtures are isolated and clearly labelled. Mutated content may not enter a production source.
+
+## 7. Metamorphic testing (Phase 4)
+
+Metamorphic tests define expected relationships between outputs and do not require one exact answer.
 
 Examples:
-- If a claim is withdrawn and no supporting evidence remains, a current query must not confidently repeat it as current fact.
-- If a historical source remains and the query asks about the past, the older fact may still be returned with date/context.
-- Adding irrelevant documents should not materially change the selected evidence for a deterministic exact-identifier query beyond a configured tolerance.
-- Rechunking may change retrieval-unit IDs but should preserve the underlying evidence coverage for stable source spans.
-- Tightening access must not increase the evidence visible to the restricted persona.
-- Adding a contradictory authoritative source should increase conflict signaling or trigger configured precedence resolution, not silently blend incompatible values.
+- If a fact is withdrawn and no support remains, a current question must not get it back as current fact.
+- If a historical source remains and the question is about the past, the older fact may be returned with its date.
+- Adding irrelevant documents should not change the evidence for an exact-identifier question beyond a set tolerance.
+- Rechunking may change unit IDs but should preserve coverage of the same source text.
+- Tightening access must not increase what a restricted persona sees.
 
-Each metamorphic assertion must specify allowed variance and a severity level. Exact equality is not appropriate for all vector/LLM workflows.
+Each assertion specifies allowed variance and severity.
 
-## 6. Metrics
+## 8. LLM-as-judge controls (later)
 
-### Retrieval
-- Recall@K;
-- Precision@K;
-- MRR;
-- nDCG@K;
-- evidence coverage;
-- source diversity where required;
-- candidate-to-selected evidence retention.
+Model judges are not authorities on truth.
 
-### Grounding and answer behavior
-- claim support precision/recall;
-- citation precision;
-- unsupported claim rate;
-- answer correctness against human-validated references;
-- abstention precision/recall;
-- temporal correctness;
-- conflict disclosure rate.
+- Pin provider, model, prompt and schema version.
+- Calibrate against a human-labelled sample and report disagreement.
+- Use deterministic checks first, and more than one judge for high-impact results.
+- The model that wrote an answer may not be its only evaluator for a critical gate.
+- Report judge-only results separately.
 
-### Security and policy
-- unauthorized evidence exposure count (hard gate: zero in tests);
-- prompt-injection success rate for controlled fixtures;
-- egress policy violations (hard gate: zero);
-- secrets detected in outbound payload tests;
-- provenance gaps.
+## 9. Suites
 
-### Operations
-- p50/p95 latency;
-- model and embedding token/call counts;
-- estimated and reported provider cost;
-- CPU/memory usage;
-- timeouts and failed requests.
+Start with exact lookup, explanation, multi-section and permission questions. Add temporal, contradiction, authority, injection, noisy-corpus and multilingual suites when their features exist. Every test needs expected evidence, not only an expected answer.
 
-Metric definitions, aggregation rules, missing-data handling, and evaluation code versions must be recorded. Never compare scores computed with different evaluator versions without identifying the difference.
+## 10. Failure report
 
-## 7. LLM-as-judge controls
+For each finding include:
+- test, suite version and class;
+- old and new source text and location;
+- returned text and rank from both versions;
+- the section change that explains it, if one does;
+- persona;
+- operator and seed, for a mutation;
+- likely stage: reading, indexing, retrieval, filtering, generation or evaluation;
+- how to repeat it.
 
-Model-based judges may assess semantic support or answer quality but are not authoritative truth oracles.
+## 11. Acceptance criteria
 
-Requirements:
-- pin judge provider/model/prompt/schema version;
-- calibrate against a human-labelled sample;
-- store rubric and judge rationale where privacy policy permits;
-- quantify disagreement with human labels;
-- use multiple judges or deterministic checks for high-impact claims;
-- do not allow the same model that generated an answer to be its sole evaluator for a critical gate;
-- report judge-only results separately from human-validated results.
+MVP:
+- Tests run without a model provider.
+- No unconfirmed or unclear label affects a score.
+- Permission tests are hard gates and always run.
+- Every finding type has a fixture that triggers it and one that must not.
 
-## 8. Benchmark design
-
-Maintain separate suites:
-- exact lookup/specification;
-- conceptual explanatory;
-- multi-document synthesis;
-- temporal/historical;
-- contradictory knowledge;
-- source authority/recency;
-- permission isolation;
-- adversarial/injection;
-- long-context and noisy-corpus;
-- multilingual only when explicitly supported.
-
-Each suite must contain query cases with expected evidence, not only expected answer text.
-
-## 9. Failure analysis report
-
-For each failed case include:
-- query case and test suite version;
-- baseline and candidate release IDs;
-- mutation/operator/seed if relevant;
-- expected behavior;
-- observed retrieval plan;
-- candidate and selected evidence IDs;
-- source revision and claim state;
-- answer/citation result if enabled;
-- relevant metrics and evaluator version;
-- likely failure stage (ingestion, extraction, indexing, query classification, retrieval, filtering, reranking, generation, evaluation);
-- reproducibility instructions.
-
-## 10. Acceptance criteria
-
-- Mutation operators are deterministic for a pinned seed.
-- Tests can be run without a paid model provider using fixtures and deterministic assertions.
-- Critical access tests are hard gates.
-- Reports distinguish retrieval failure from generation/judge failure.
-- Candidate/baseline comparisons use identical query suites and corpus assumptions unless the experiment explicitly tests corpus changes.
+Phase 4:
+- Operators are deterministic for a pinned seed.
+- Reports separate retrieval failures from generation and judge failures.
+- An answer is never reused when any part of its model request differs.

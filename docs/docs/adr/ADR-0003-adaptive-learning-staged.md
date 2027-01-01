@@ -1,6 +1,6 @@
 # ADR-0003 — Adaptive Retrieval Ships in Stages
 
-- Status: Accepted
+- Status: Accepted; amended by ADR-0007 (adaptive retrieval is conditional and no longer a defining part)
 - Date: 2026-12-31
 
 ## Context

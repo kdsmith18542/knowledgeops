@@ -1,6 +1,6 @@
 # ADR-0002 — Evidence and Claims Are First-Class Domain Objects
 
-- Status: Accepted
+- Status: Accepted; amended by ADR-0007 (claims are optional and conditional)
 - Date: 2026-12-31
 
 ## Context

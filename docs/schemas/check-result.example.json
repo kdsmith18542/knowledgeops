@@ -1,0 +1,52 @@
+{
+  "schema_version": "0.2.0",
+  "check_id": "chk_example",
+  "release_id": "rel_example",
+  "manifest_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
+  "started_at": "2026-12-31T00:00:00Z",
+  "finished_at": "2026-12-31T00:01:00Z",
+  "outcome": "fail",
+  "exit_code": 1,
+  "target_responses_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
+  "test_counts": {
+    "stable": 70,
+    "evolved": 5,
+    "added": 0,
+    "removed": 1,
+    "needs_review": 0,
+    "not_run": 0
+  },
+  "gates": [
+    {
+      "id": "permission_leaks",
+      "severity": "hard",
+      "threshold": 0,
+      "value": 0,
+      "tests": 8,
+      "result": "passed"
+    },
+    {
+      "id": "critical_evidence_lost",
+      "severity": "hard",
+      "threshold": 0,
+      "value": 1,
+      "tests": 12,
+      "result": "failed"
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "fnd_example",
+      "type": "lost_evidence",
+      "query_case_id": "qcase_example",
+      "label": "stable",
+      "old_rank": 1,
+      "new_rank": null,
+      "section_ids": [
+        "sec_example"
+      ],
+      "explanation": "Required text is unchanged but was not returned from the new version."
+    }
+  ],
+  "limitations": []
+}

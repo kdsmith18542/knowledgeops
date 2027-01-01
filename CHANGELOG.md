@@ -8,6 +8,17 @@
   `.gitattributes`, `.gitignore`, Dependabot configuration and specification
   validation CI.
 
+## [0.2.0] — 2026-12-31
+
+- Specification pack 0.2.0: smaller first version, corrected test-label and
+  test-selection design, related work, and default gate numbers. Full list in
+  [docs/CHANGELOG.md](docs/CHANGELOG.md).
+- `scripts/build-spec-pack.py` rebuilds the hash list and zip.
+- The repository check also covers links in every specification file and refuses
+  tracked files from the local-only notes folder.
+- The 0.2.0 zip replaces the 0.1.0 zip. The 0.1.0 files remain in Git history at
+  commit `a2e572f`.
+
 ## [0.1.0] — 2026-12-31
 
 - Initial planning and specification pack.
