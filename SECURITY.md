@@ -28,7 +28,7 @@ reports at this stage include:
 - This is an early prototype; no security guarantee or production readiness is
   claimed. It does not yet verify model recomputation receipts for real
   embeddings or implement targeted-hijack audit bounds.
-- DotProof exact-embedding integration, real Qwen3 packs, QuiltMesh integration
+- DotProof exact-embedding integration, real Qwen3 retrieval packs, QuiltMesh integration
   and performance claims are planned, not completed.
 - Model outputs and retrieved passages are not proof of truthfulness.
 - The project is not a DLP system or secure enclave.

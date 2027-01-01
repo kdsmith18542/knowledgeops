@@ -5,9 +5,9 @@ specification pack and trials are historical; see [history](history.md).
 
 ## Problem
 
-A signed knowledge pack proves who published a file, not that its stored vectors
-are the honest output of the named embedding model on the stored text, nor that
-a returned ranking is the exact top-k. Approximate indexes and floating-point
+A signed retrieval pack proves who published its files, not that its stored
+vectors are the honest output of the named embedding model on the stored text,
+nor that a returned ranking is the exact top-k. Approximate indexes and floating-point
 pipelines also drift across CPUs, thread counts and batch sizes.
 
 Existing work covers pieces:
