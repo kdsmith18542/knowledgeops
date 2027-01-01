@@ -11,15 +11,20 @@ use knowledgeops_pack::retrieval::{
     exact_top_k_with_ties, output_hits, parse_claimed, verify_claimed_retrieval, ClaimedHit,
     RANKING,
 };
+use knowledgeops_pack::signing::{PackSignature, PublicKey, SigningKey};
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use zeroize::Zeroizing;
 
 fn usage() -> ! {
     eprintln!(
         "kops-pack commands:
   build --entries FILE --out FILE [--model-name NAME --weights-sha256 H --config-sha256 H --tokenizer-sha256 H --arithmetic A --activation-bits N --dimension N --chunking TEXT]
   root --pack FILE
+  keygen --out DIR
+  sign --pack FILE --key FILE --out FILE [--root HEX]
   verify --pack FILE --root HEX
   query --pack FILE --root HEX --query FILE --k N
   verify-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE
@@ -30,7 +35,10 @@ fn usage() -> ! {
   margin --pack FILE --root HEX --query FILE --k N
   audit-plan --pack FILE --root HEX --query FILE --k N --boundary N --samples N --seed N
 
---root is the pack root obtained from the pack's publisher, not from the pack itself."
+--root is the pack root obtained from the pack's publisher, not from the pack itself.
+For a signed pack, give --signature FILE --trust FILE in place of --root HEX, or as
+well as it. --trust is the publisher's public key, obtained from the publisher and
+not from the source of the pack or signature."
     );
     std::process::exit(2);
 }
@@ -48,10 +56,133 @@ fn required(args: &[String], name: &str) -> String {
     })
 }
 
-/// The trusted root is always required: a pack that only agrees with its own
-/// hashes may have been rebuilt by anyone.
+/// An option that decides what is trusted. It may appear once, and never
+/// without a value, so that a mistake cannot drop a check.
+fn trust_option(args: &[String], name: &str) -> Option<String> {
+    let count = args.iter().filter(|a| *a == name).count();
+    let value = arg(args, name);
+    if count > 1 || (count == 1 && value.is_none()) {
+        eprintln!("{name} must be given once, with a value");
+        usage();
+    }
+    value
+}
+
+fn parse_root(text: &str) -> Result<TrustedRoot, String> {
+    TrustedRoot::parse(text).map_err(|e| format!("--root: {e}"))
+}
+
+/// What the checker trusts: a pack root, a publisher's key with its signature
+/// over the pack root, or both.
+struct Trust {
+    root: TrustedRoot,
+    signer: Option<PublicKey>,
+}
+
+/// Something from outside the pack is always required: a pack that only agrees
+/// with its own hashes may have been rebuilt by anyone. A root and a signature
+/// given together must name the same pack.
+fn trust(args: &[String]) -> Result<Trust, String> {
+    let root = trust_option(args, "--root");
+    let signature = trust_option(args, "--signature");
+    let key = trust_option(args, "--trust");
+    let root = root.as_deref().map(parse_root).transpose()?;
+    let (signature, key) = match (signature, key, root) {
+        (Some(signature), Some(key), _) => (signature, key),
+        (None, None, Some(root)) => return Ok(Trust { root, signer: None }),
+        (None, None, None) => {
+            eprintln!("missing --root, or --signature with --trust");
+            usage();
+        }
+        _ => {
+            eprintln!("--signature and --trust must be given together");
+            usage();
+        }
+    };
+    let key = PublicKey::from_json(&read_file(Path::new(&key))?)
+        .map_err(|e| format!("--trust {key}: {e}"))?;
+    let signed = PackSignature::from_json(&read_file(Path::new(&signature))?)
+        .and_then(|s| s.verify(&key))
+        .map_err(|e| format!("--signature {signature}: {e}"))?;
+    if let Some(root) = root.filter(|root| *root != signed) {
+        return Err(format!(
+            "--root {} is not the signed pack root {}",
+            root.to_hex(),
+            signed.to_hex()
+        ));
+    }
+    Ok(Trust {
+        root: signed,
+        signer: Some(key),
+    })
+}
+
 fn trusted_root(args: &[String]) -> Result<TrustedRoot, String> {
-    TrustedRoot::parse(&required(args, "--root")).map_err(|e| format!("--root: {e}"))
+    trust(args).map(|t| t.root)
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))
+}
+
+/// Write a file that must not exist yet. On Unix a private file is readable and
+/// writable only by its owner from the moment it is created.
+fn write_new(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    options
+        .open(path)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+fn keygen(dir: &Path) -> Result<(), String> {
+    let private = dir.join("signing-key.json");
+    let public = dir.join("public-key.json");
+    for path in [&private, &public] {
+        if path.symlink_metadata().is_ok() {
+            return Err(format!("{} already exists", path.display()));
+        }
+    }
+    let key = SigningKey::generate()?;
+    fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    write_new(&private, &key.to_json(), true)?;
+    write_new(&public, &key.public_key().to_json(), false)?;
+    println!("key id: {}", key.public_key().id_hex());
+    println!(
+        "private key, not encrypted, keep it secret: {}",
+        private.display()
+    );
+    println!("public key, for checkers: {}", public.display());
+    Ok(())
+}
+
+fn sign(args: &[String]) -> Result<(), String> {
+    let pack = load_pack(&PathBuf::from(required(args, "--pack")))?;
+    let key_path = PathBuf::from(required(args, "--key"));
+    let out = PathBuf::from(required(args, "--out"));
+    match trust_option(args, "--root") {
+        Some(root) => verify_pack(&pack, &parse_root(&root)?),
+        None => check_consistency(&pack),
+    }
+    .map_err(|e| e.join("\n"))?;
+    let key = SigningKey::from_json(&Zeroizing::new(read_file(&key_path)?))
+        .map_err(|e| format!("--key {}: {e}", key_path.display()))?;
+    let root = pack.header().pack_root();
+    write_new(&out, &key.sign_pack_root(root)?.to_json(), false)?;
+    println!("signed pack root: {}", hex(&root));
+    println!("key id: {}", key.public_key().id_hex());
+    println!("signature: {}", out.display());
+    Ok(())
 }
 
 fn parse_query(path: &PathBuf) -> Result<Vec<i32>, String> {
@@ -132,8 +263,13 @@ fn main() {
             );
             Ok(())
         })(),
+        "keygen" => keygen(&PathBuf::from(required(&args, "--out"))),
+        "sign" => sign(&args),
         "verify" => (|| {
-            let trusted = trusted_root(&args)?;
+            let Trust {
+                root: trusted,
+                signer,
+            } = trust(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
             match verify_pack(&pack, &trusted) {
                 Ok(()) => {
@@ -142,6 +278,9 @@ fn main() {
                         pack.entries.len(),
                         trusted.to_hex()
                     );
+                    if let Some(key) = signer {
+                        println!("signed by key {}", key.id_hex());
+                    }
                     Ok(())
                 }
                 Err(errors) => Err(errors.join("\n")),

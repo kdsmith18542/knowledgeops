@@ -10,6 +10,7 @@ internal-docs/
 !.env.example
 *.pem
 *.key
+signing-key.json
 
 # Editors and OS files
 .vs/

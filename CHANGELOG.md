@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Publisher signatures over the pack root, using Ed25519 and ML-DSA-65 together.
+  `keygen` creates a key and `sign` writes a detached signature file.
+- Every command that requires `--root` accepts `--signature` with `--trust` instead, or
+  as well. The pack format and existing pack roots do not change.
+- Library module `signing`, whose `PackSignature::verify` returns a `TrustedRoot`.
+
 ### Security
 
 - Packs are verified against a pack root that the checker supplies. Previously a
@@ -54,6 +62,7 @@
   sample sizes.
 - Added `margin` and `audit-plan` CLI/library for exact boundary margin and
   returned/boundary/sampled audit target selection.
+- `Cargo.toml` declares Rust 1.88 as the minimum, and dependency updates respect it.
 - CI now checks Rust formatting and tests; Dependabot tracks Cargo and GitHub
   Actions.
 

@@ -58,6 +58,8 @@ Implemented:
   hashes and corpus, vector and entry Merkle roots;
 - one pack root over the whole pack, supplied by the checker (see
   [Pack root](#pack-root));
+- detached publisher signatures over the pack root (see
+  [Pack signatures](#pack-signatures));
 - Merkle inclusion proofs that verify against the pack root from the pack header,
   one entry and its proof;
 - exact cosine top-k with deterministic id tie-break and tie count (see
@@ -105,7 +107,7 @@ The pack root is the domain-separated, length-prefixed SHA-256 hash
 **Trust.** The checker supplies the root from a source other than the pack. The
 root is not stored in the pack file. Library functions that verify take it as a
 `TrustedRoot`, and every CLI command that checks a pack or a retrieval requires
-`--root`. `check_consistency` and the `root` command compare a pack only with its
+`--root` or a signature with the publisher's public key. `check_consistency` and the `root` command compare a pack only with its
 own hashes; they detect damage, not replacement.
 
 **Library functions that only compute.** `exact_top_k_with_ties`,
@@ -116,13 +118,57 @@ are given. Call `verify_pack` first for a pack from someone else.
 does not fix the number of entries. Inclusion proofs take the count from the
 header after the header has been checked against the trusted root.
 
-**Signatures.** Packs are not signed. A detached signature can cover the 32-byte
-pack root without changing the pack format.
-
 **Versions.** The format string is part of the root. Format 0.1 had no pack root,
 and format 0.2 had no `ranking` field and ranked by the raw dot product. Packs in
 both formats are refused and must be rebuilt from their entries. Merkle roots do not
 change between 0.2 and 0.3; the pack root does.
+
+## Pack signatures
+
+A signature is a separate file over the 32-byte pack root, so signing does not change the
+pack. Source: `src/signing.rs`.
+
+**Keys.** A signing key is an Ed25519 key (RFC 8032) and an ML-DSA-65 key (FIPS 204) that
+are always used together. The key id is `hash_domain` under `knowledgeops:key-id:v1` of the
+32-byte Ed25519 public key and the 1952-byte ML-DSA-65 public key.
+
+**Signed message.** Both halves sign the same bytes:
+
+1. `knowledgeops:pack-signature:v1` (UTF-8), followed by one zero byte;
+2. the signer's key id (32 bytes);
+3. the pack root (32 bytes).
+
+ML-DSA-65 is used in its pure mode with `knowledgeops:pack-signature:v1` as the context
+string and hedged signing. The purpose string keeps a pack signature from being accepted
+as any other kind of statement, and a new kind of statement needs its own string. The key
+id binds each half to both public keys.
+
+**Files.** Each is one JSON object. Hashes are 64 hexadecimal digits, and keys, seeds and
+signatures are standard base64 with padding.
+
+| `format` | Other fields |
+| --- | --- |
+| `knowledgeops-signing-key/1` | `key_id`, `ed25519_seed` (32 bytes), `ml_dsa_65_seed` (32 bytes) |
+| `knowledgeops-public-key/1` | `key_id`, `ed25519` (32 bytes), `ml_dsa_65` (1952 bytes) |
+| `knowledgeops-pack-signature/1` | `key_id`, `pack_root`, `ed25519` (64 bytes), `ml_dsa_65` (3309 bytes) |
+
+Missing, unknown and repeated fields, other formats, wrong lengths and trailing data are
+refused, and so is a key file whose `key_id` does not match its keys.
+
+**Verification.** The checker supplies the public key; a signature file holds only the key
+id. `PackSignature::verify` requires the trusted key id, a strictly valid Ed25519 signature
+and a valid ML-DSA-65 signature, and returns the signed root as a `TrustedRoot`. The pack is
+then checked against that root like any other.
+
+**What it proves.** The holder of the private key signed this pack root. It does not prove
+that the vectors are the named model's output, and it carries no date or version order.
+
+**Libraries.** `ed25519-dalek` and the RustCrypto `ml-dsa` crate. Both are Rust without a C
+toolchain, and verification builds for `wasm32-unknown-unknown`. Key generation and signing
+need the operating system's random source and are left out of that build. `ml-dsa` is tested
+against the NIST ACVP and Wycheproof vectors but has not been independently audited.
+
+**Not included.** Encrypted private keys, key rotation, revocation and signing dates.
 
 ## Ranking
 

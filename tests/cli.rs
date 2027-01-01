@@ -168,3 +168,188 @@ fn root_prints_the_pack_root_with_a_note() {
     );
     assert!(String::from_utf8_lossy(&output.stderr).contains("does not show who made it"));
 }
+
+const TEST_PUBLIC_KEY: &str = "tests/fixtures/test-only-public-key.json";
+const TEST_SIGNATURE: &str = "tests/fixtures/test-only-signature.json";
+
+fn with<'a>(mut args: Vec<&'a str>, extra: &[&'a str]) -> Vec<&'a str> {
+    args.extend(extra);
+    args
+}
+
+/// An empty directory for one test.
+fn fresh_dir(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn checking_commands_accept_a_signature_from_the_trusted_key() {
+    let signed = ["--signature", TEST_SIGNATURE, "--trust", TEST_PUBLIC_KEY];
+    for args in checking_commands(PACK, CLAIMED) {
+        for args in [
+            with(args.clone(), &signed),
+            with_root(with(args, &signed), QUILTMESH_ROOT),
+        ] {
+            let output = run(&args);
+            assert_eq!(output.status.code(), Some(0), "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn checking_commands_refuse_a_signature_for_another_pack() {
+    let (forged, claimed) = forge(&fresh_dir("signed-forgery"));
+    for args in checking_commands(forged.to_str().unwrap(), claimed.to_str().unwrap()) {
+        let args = with(
+            args,
+            &["--signature", TEST_SIGNATURE, "--trust", TEST_PUBLIC_KEY],
+        );
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(format!("{output:?}").contains("pack root mismatch"));
+    }
+}
+
+#[test]
+fn a_root_and_a_signature_must_both_hold() {
+    let other_root = "0".repeat(64);
+    let output = run(&[
+        "verify",
+        "--pack",
+        PACK,
+        "--root",
+        &other_root,
+        "--signature",
+        TEST_SIGNATURE,
+        "--trust",
+        TEST_PUBLIC_KEY,
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is not the signed pack root"));
+
+    let dir = fresh_dir("root-and-bad-signature");
+    let bad = dir.join("signature.json");
+    let text = std::fs::read_to_string(TEST_SIGNATURE).unwrap();
+    std::fs::write(&bad, text.replace(QUILTMESH_ROOT, &other_root)).unwrap();
+    let output = run(&[
+        "verify",
+        "--pack",
+        PACK,
+        "--root",
+        QUILTMESH_ROOT,
+        "--signature",
+        bad.to_str().unwrap(),
+        "--trust",
+        TEST_PUBLIC_KEY,
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Ed25519 signature is not valid"));
+}
+
+#[test]
+fn incomplete_trust_options_are_refused() {
+    let verify = ["verify", "--pack", PACK, "--root", QUILTMESH_ROOT];
+    for extra in [
+        &["--signature", TEST_SIGNATURE][..],
+        &["--trust", TEST_PUBLIC_KEY],
+        &["--signature"],
+        &["--trust"],
+        &["--root", QUILTMESH_ROOT],
+    ] {
+        let output = run(&with(verify.to_vec(), extra));
+        assert_eq!(output.status.code(), Some(2), "{extra:?}");
+        assert!(output.stdout.is_empty(), "{extra:?}");
+    }
+}
+
+#[test]
+fn keygen_sign_and_verify() {
+    let dir = fresh_dir("keygen-sign-verify");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let keys = path("keys");
+    let (private, public) = (path("keys/signing-key.json"), path("keys/public-key.json"));
+    let signature = path("pack.sig.json");
+
+    let output = run(&["keygen", "--out", &keys]);
+    assert!(output.status.success(), "{output:?}");
+    let secret = std::fs::read_to_string(&private).unwrap();
+    let secret_json: serde_json::Value = serde_json::from_str(&secret).unwrap();
+    let printed = format!("{output:?}");
+    for field in ["ed25519_seed", "ml_dsa_65_seed"] {
+        assert!(!printed.contains(secret_json[field].as_str().unwrap()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&private).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Neither key file is ever replaced, even when only one is left.
+    assert_eq!(run(&["keygen", "--out", &keys]).status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(&private).unwrap(), secret);
+    let moved = path("moved.json");
+    std::fs::rename(&public, &moved).unwrap();
+    assert_eq!(run(&["keygen", "--out", &keys]).status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(&private).unwrap(), secret);
+    assert!(!Path::new(&public).exists());
+    std::fs::rename(&moved, &public).unwrap();
+
+    let sign = ["sign", "--pack", PACK, "--key", &private, "--out"];
+    let output = run(&with(sign.to_vec(), &[&signature]));
+    assert!(output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains(QUILTMESH_ROOT));
+    // `--out` never replaces a file, the key itself included.
+    for existing in [&signature, &private] {
+        let output = run(&with(sign.to_vec(), &[existing]));
+        assert_eq!(output.status.code(), Some(1));
+    }
+    assert_eq!(std::fs::read_to_string(&private).unwrap(), secret);
+
+    let verify = [
+        "verify",
+        "--pack",
+        PACK,
+        "--signature",
+        &signature,
+        "--trust",
+    ];
+    let output = run(&with(verify.to_vec(), &[&public]));
+    assert!(output.status.success(), "{output:?}");
+    let key_id = secret_json["key_id"].as_str().unwrap();
+    assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("signed by key {key_id}")));
+    let output = run(&with(verify.to_vec(), &[TEST_PUBLIC_KEY]));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not the trusted key"));
+}
+
+#[test]
+fn sign_refuses_a_damaged_or_unexpected_pack() {
+    let dir = fresh_dir("sign-refusals");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    assert!(run(&["keygen", "--out", &path("keys")]).status.success());
+    let key = path("keys/signing-key.json");
+    let damaged = path("damaged.json");
+    let text = std::fs::read_to_string(PACK).unwrap();
+    std::fs::write(&damaged, text.replace("manual-snippets-v1", "other")).unwrap();
+    let out = path("out.json");
+    let other_root = "0".repeat(64);
+    for (pack, root) in [(damaged.as_str(), QUILTMESH_ROOT), (PACK, &other_root)] {
+        let output = run(&[
+            "sign", "--pack", pack, "--key", &key, "--out", &out, "--root", root,
+        ]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!Path::new(&out).exists());
+    }
+    let mut pack: serde_json::Value = serde_json::from_str(&text).unwrap();
+    pack["entries"][0]["text"] = "changed".into();
+    std::fs::write(&damaged, pack.to_string()).unwrap();
+    let output = run(&["sign", "--pack", &damaged, "--key", &key, "--out", &out]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!Path::new(&out).exists());
+}

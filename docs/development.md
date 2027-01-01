@@ -4,9 +4,11 @@
 
 | Path | Contents |
 | --- | --- |
-| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, exact integer retrieval, audits, DotProof adapter and bounds |
+| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, exact integer retrieval, audits, DotProof adapter and bounds |
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
+| `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
+| `tests/fixtures/` | Public key and signature of a test-only key whose seeds are in `tests/signing.rs`. Never trust this key |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
@@ -16,6 +18,9 @@
 ## Build and test
 
 Requires Rust 1.88+ (developed with Rust 1.100).
+
+`Cargo.toml` declares this version, and `cargo update` then selects dependency versions that
+support it.
 
 ```sh
 cargo fmt --check
@@ -33,7 +38,7 @@ and `examples/quiltmesh-query.json`.
 Its pack root is
 `5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5`.
 When the fixture changes, update this value, the README and `QUILTMESH_ROOT` in
-both test files.
+the test files, and sign the new root with the test-only key in `tests/fixtures/`.
 
 `import-dotproof` joins DotProof vector JSONL with text JSONL:
 
@@ -47,6 +52,15 @@ cargo run --quiet -- build --entries entries.jsonl --out pack.json \
   --tokenizer-sha256 def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a \
   --arithmetic dotproof-int/3 --activation-bits 16 --dimension 1024 --chunking manual-snippets-v1
 ```
+
+## Signatures
+
+The files in `tests/fixtures/` were made with OpenSSL's Ed25519 and ML-DSA-65, so the tests
+check the signed bytes and key id against a second implementation. The `ml-dsa` crate runs
+the NIST ACVP and Wycheproof vectors in its own test suite.
+
+Create real signing keys outside the repository. `signing-key.json` is ignored by Git as a
+precaution.
 
 ## Repository workflow
 
