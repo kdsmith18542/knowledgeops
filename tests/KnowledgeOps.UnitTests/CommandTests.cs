@@ -62,6 +62,16 @@ public sealed class CommandTests : IDisposable
         Assert.Contains("Clean the pump every week", Output("report.md"));
     }
 
+    [Theory]
+    [InlineData("Clean the pump every week.", "Answers whose text changed (1)", "Answers with edits nearby")]
+    [InlineData("Clean the pump every month.\nUse warm water.", "Answers with edits nearby (1)", "Answers whose text changed")]
+    public void The_report_separates_changed_quotes_from_edits_nearby(string newText, string shown, string absent)
+    {
+        Assert.Equal(2, Run(CheckArguments($"# Cleaning\n{newText}\n")).Code);
+        Assert.Contains($"## {shown}", Output("report.md"));
+        Assert.DoesNotContain($"## {absent}", Output("report.md"));
+    }
+
     [Fact]
     public void Saved_responses_give_the_same_report_and_a_stale_index_fails()
     {

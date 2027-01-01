@@ -10,6 +10,8 @@
   returns pass, fail or incomplete. It can ask a local command or an HTTP
   address, replay saved responses, or use a small built-in keyword search. See
   [Checking an update](docs/checking-an-update.md).
+- The report lists answers whose quoted text changed before answers with edits
+  elsewhere in the same section.
 - `knowledgeops compare` shows which sections changed between two document
   folders, and `knowledgeops sections` lists the sections of one. Both can print
   JSON.
