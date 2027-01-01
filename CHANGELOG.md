@@ -14,6 +14,8 @@
   compare vectors recomputed by DotProof with the pack exactly. They cover a whole pack or
   one search result, including the query's vector when its text is given.
 - Library module `recompute`.
+- A `recompute` workflow that audits the QuiltMesh example with DotProof. Its four vectors
+  are equal bit for bit.
 - Query files can have a `text` beside `vector`.
 - Library module `signing`, whose `PackSignature::verify` returns a `TrustedRoot`.
 

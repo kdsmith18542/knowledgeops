@@ -2,10 +2,10 @@
 //!
 //! No test here runs the model. Most use a stand-in, `embed`, that maps a text to
 //! a fixed vector. Tests of the QuiltMesh pack answer with the vectors stored in
-//! that pack, which checks the exchange and not that the vectors are DotProof's.
+//! that pack, which have the hashes that DotProof printed for them.
 
 use base64::Engine;
-use knowledgeops_pack::merkle::hash_domain;
+use knowledgeops_pack::merkle::{hash_domain, hex, sha256};
 use knowledgeops_pack::pack::{build_pack, ModelBinding, Pack, RawEntry, TrustedRoot};
 use knowledgeops_pack::recompute::{
     finish, fresh_seed, pick_random, start, Challenge, Query, QueryCheck, RecomputeReport, Search,
@@ -21,6 +21,27 @@ const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e8
 const QUILTMESH_PACK: &str = "examples/quiltmesh-pack.json";
 const QUILTMESH_QUERY: &str = "examples/quiltmesh-query.json";
 const QUILTMESH_CLAIMED: &str = "examples/quiltmesh-claimed.json";
+
+/// SHA-256 of each QuiltMesh vector as little-endian int32, printed by
+/// `DotProof.Embed` at DotProof commit 6395366 in `.github/workflows/recompute.yml`.
+const DOTPROOF_VECTOR_SHA256: [(&str, &str); 4] = [
+    (
+        "qm-embed-1",
+        "4af13d6c36cd916994972473bb6b81a4a74982d31b1b8bb2a21465332dbedc45",
+    ),
+    (
+        "qm-license-1",
+        "83494f5c9426f09a749fb5243caa2b540ff873e658a02564fd367a1f5ba9c42c",
+    ),
+    (
+        "qm-readme-1",
+        "4d9465dfdb9e858cb216091b23c2dab75f63e33dbba9903559683ef2c23b2ce6",
+    ),
+    (
+        "qm-shared-1",
+        "7cee56aaf97fe7e08304fb7b09bb5d73aa23283f6311d1564e5f31232b61dfa4",
+    ),
+];
 
 /// Stand-in for the model: 1,024 integers that depend on every byte of the text.
 fn embed(text: &str) -> Vec<i32> {
@@ -439,11 +460,14 @@ fn fresh_dir(name: &str) -> PathBuf {
     dir
 }
 
+fn quiltmesh_pack() -> Pack {
+    serde_json::from_str(include_str!("../examples/quiltmesh-pack.json")).unwrap()
+}
+
 /// Answer with the vectors stored in the QuiltMesh pack.
-fn answer_from_pack(texts: &Path) -> String {
-    let pack: Pack = serde_json::from_str(include_str!("../examples/quiltmesh-pack.json")).unwrap();
-    std::fs::read_to_string(texts)
-        .unwrap()
+fn answer_from_pack(texts: &str) -> String {
+    let pack = quiltmesh_pack();
+    texts
         .lines()
         .map(|l| {
             let value: serde_json::Value = serde_json::from_str(l).unwrap();
@@ -451,6 +475,39 @@ fn answer_from_pack(texts: &Path) -> String {
             line(value["id"].as_str().unwrap(), &entry.unwrap().vector)
         })
         .collect()
+}
+
+#[test]
+fn quiltmesh_vectors_are_the_ones_dotproof_computed() {
+    for (entry, (id, hash)) in quiltmesh_pack().entries.iter().zip(DOTPROOF_VECTOR_SHA256) {
+        let bytes: Vec<u8> = entry.vector.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(
+            (entry.id.as_str(), hex(&sha256(&bytes)).as_str()),
+            (id, hash)
+        );
+    }
+    assert_eq!(quiltmesh_pack().entries.len(), 4);
+}
+
+#[test]
+fn swapped_quiltmesh_vector_fails() {
+    let mut entries: Vec<RawEntry> = quiltmesh_pack()
+        .entries
+        .into_iter()
+        .map(|e| RawEntry {
+            id: e.id,
+            source: e.source,
+            text: e.text,
+            vector: e.vector,
+        })
+        .collect();
+    entries[1].vector = entries[2].vector.clone();
+    let (pack, root) = publish(entries);
+    let challenge = start(&pack, &root, None, 4, SEED, SeedSource::System).unwrap();
+    let answers = answer_from_pack(&challenge.texts_jsonl(&pack, &root, None).unwrap());
+    let report = finish(&pack, &root, &challenge, None, None, &answers).unwrap();
+    assert_eq!(report.verdict, Verdict::Failed);
+    assert_eq!(report.different, ["qm-license-1"]);
 }
 
 #[test]
@@ -481,7 +538,7 @@ fn commands_audit_a_search() {
     let top_two = serde_json::to_vec(&hits["hits"].as_array().unwrap()[..2]).unwrap();
     std::fs::write(&claimed, top_two).unwrap();
     let vectors = dir.join("vectors.jsonl");
-    let answers = answer_from_pack(&dir.join("texts.jsonl"));
+    let answers = answer_from_pack(&std::fs::read_to_string(dir.join("texts.jsonl")).unwrap());
     let challenge = dir.join("challenge.json");
     let finish = |answers: &str, claimed: &str| {
         std::fs::write(&vectors, answers).unwrap();

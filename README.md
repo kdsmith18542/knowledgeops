@@ -27,7 +27,7 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 - **Real fixture:** `examples/quiltmesh-pack.json` is a 4-snippet pack built
   with DotProof exact Qwen3-Embedding-0.6B vectors (model/config/tokenizer SHA-256
   pinned); see `examples/quiltmesh-query.json` and `examples/quiltmesh-claimed.json`.
-  Its vectors have not yet been checked with a recomputed audit.
+  A recomputed audit found all four vectors equal to DotProof's output, bit for bit.
 - **Bounds helpers:** `bounds` command/library for random-leaf detection probability
   and required sample sizes (`src/bounds.rs`).
 - **Margins and audit plans:** `margin` computes the exact top-k boundary margin, and

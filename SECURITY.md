@@ -63,7 +63,6 @@ reports at this stage include:
 - ML-DSA-65 comes from the RustCrypto `ml-dsa` crate and Argon2id from its `argon2`
   crate. Neither is known to have been independently audited. A signature also needs a valid Ed25519 half, so a flaw in one
   algorithm or library alone is not enough to forge one.
-- The vectors in the QuiltMesh example have not been recomputed independently.
 - Larger Qwen3 retrieval packs, QuiltMesh integration and performance claims are planned,
   not completed.
 - Model outputs and retrieved passages are not proof of truthfulness.
