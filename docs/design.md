@@ -61,12 +61,15 @@ Implemented:
 - `verify` (detects tampered text, vectors, ids and roots);
 - `verify-retrieval` (checks a claimed top-k against exact recomputation from
   the pack);
-- deterministic leaf-sampling `audit` with Merkle proofs for sampled entries.
+- deterministic leaf-sampling `audit` with Merkle proofs for sampled entries;
+- `audit-retrieval` (returned proofs + exact ranking + leaf samples);
+- `import-dotproof` adapter (joins DotProof base64 little-endian int32 vector
+  JSONL with text JSONL into pack entries).
 
 Not yet implemented:
 
-- DotProof vector import adapter and a real Qwen3-Embedding pack, e.g. QuiltMesh
-  docs;
+- a real Qwen3-Embedding pack built through the DotProof adapter, e.g. from
+  QuiltMesh docs;
 - compact exact top-k certificate with authenticated bounds (check
   authenticated-NN prior art before claiming novelty);
 - targeted-hijack detection bound and margin-aware audit allocation;

@@ -1,4 +1,6 @@
-use knowledgeops_pack::audit::audit_leaf_sample;
+use base64::Engine;
+use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
+use knowledgeops_pack::dotproof::{decode_vector_base64, entries_from_dotproof};
 use knowledgeops_pack::pack::{
     build_pack, leaf_proof, verify_leaf_proof, verify_pack, ModelBinding, RawEntry,
 };
@@ -115,4 +117,55 @@ fn leaf_proofs_and_audit_detect_tamper() {
     assert!(report.pack_valid);
     assert!(report.all_proofs_ok);
     assert_eq!(report.sampled_ids.len(), 4);
+}
+
+fn b64_ints(values: &[i32]) -> String {
+    let mut bytes = Vec::with_capacity(values.len() * 4);
+    for value in values {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+#[test]
+fn dotproof_import_decodes_little_endian_int32_and_joins_texts() {
+    assert_eq!(
+        decode_vector_base64(&b64_ints(&[2, 0, 0])).unwrap(),
+        vec![2, 0, 0]
+    );
+    let vectors = format!(
+        "{}\n{}\n",
+        serde_json::json!({"id":"a","tokens":[1,2],"vector":b64_ints(&[2,0,0])}),
+        serde_json::json!({"id":"b","tokens":[1,2],"vector":b64_ints(&[1,0,0])})
+    );
+    let texts = "{\"id\":\"a\",\"source\":\"docs/a.md\",\"text\":\"alpha\"}\n{\"id\":\"b\",\"source\":\"docs/b.md\",\"text\":\"beta\"}\n";
+    let entries = entries_from_dotproof(&vectors, texts).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].vector, vec![2, 0, 0]);
+    assert_eq!(entries[1].text, "beta");
+    assert!(entries_from_dotproof(&vectors, "{\"id\":\"a\",\"text\":\"only one\"}").is_err());
+    assert!(decode_vector_base64("not base64!!!").is_err());
+}
+
+#[test]
+fn retrieval_audit_checks_returned_proofs_and_exact_ranking() {
+    let pack = sample_pack();
+    let query = [10, 0, 0];
+    let (hits, _) = exact_top_k_with_ties(&pack, &query, 2).unwrap();
+    let good = hits
+        .iter()
+        .map(|h| ClaimedHit {
+            id: h.id.clone(),
+            score: Some(h.score.to_string()),
+        })
+        .collect::<Vec<_>>();
+    let report = audit_retrieval(&pack, &query, 2, &good, 3, 9).unwrap();
+    assert!(report.claimed_matches_exact_top_k);
+    assert!(report.returned_proofs_ok);
+    assert!(report.all_proofs_ok);
+    let mut bad = good.clone();
+    bad[0].id = "b".into();
+    let report = audit_retrieval(&pack, &query, 2, &bad, 3, 9).unwrap();
+    assert!(!report.claimed_matches_exact_top_k);
+    assert!(!report.all_proofs_ok);
 }

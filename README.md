@@ -15,11 +15,13 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 
 - **Implemented:** canonical pack format with model binding and corpus/vector/
   entry Merkle roots; deterministic Merkle inclusion proofs; exact integer
-  dot-product top-k with deterministic tie-break; `verify`, `verify-retrieval`
-  and deterministic leaf-sampling `audit`.
-- **Next:** DotProof exact-vector import adapter + real Qwen3-Embedding pack,
-  targeted-hijack audit bounds, compact exact top-k certificate, QuiltMesh
-  lease integration, benchmarks and WASM packaging.
+  dot-product top-k with deterministic tie-break; `verify`, `verify-retrieval`,
+  deterministic leaf-sampling `audit`, `audit-retrieval` (returned proofs +
+  exact ranking + samples), and `import-dotproof` for DotProof's base64
+  little-endian int32 JSONL output.
+- **Next:** real Qwen3-Embedding pack via the DotProof adapter, targeted-hijack
+  audit bounds, compact exact top-k certificate, QuiltMesh lease integration,
+  benchmarks and WASM packaging.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -36,6 +38,12 @@ cargo run --quiet -- verify --pack /tmp/pack.json
 cargo run --quiet -- query \
   --pack /tmp/pack.json --query examples/query.json --k 2
 cargo run --quiet -- audit --pack /tmp/pack.json --samples 4 --seed 7
+```
+
+Existing DotProof embedding JSONL + text JSONL can be joined with:
+
+```sh
+cargo run --quiet -- import-dotproof --vectors dotproof.jsonl --texts texts.jsonl --out entries.jsonl
 ```
 
 Entry input is one JSON object per line:

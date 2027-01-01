@@ -1,4 +1,5 @@
-use knowledgeops_pack::audit::audit_leaf_sample;
+use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
+use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
 use knowledgeops_pack::pack::{
     build_pack, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
 };
@@ -16,7 +17,9 @@ fn usage() -> ! {
   verify --pack FILE
   query --pack FILE --query FILE --k N
   verify-retrieval --pack FILE --query FILE --k N --claimed FILE
-  audit --pack FILE --samples N --seed N"
+  audit --pack FILE --samples N --seed N
+  import-dotproof --vectors FILE --texts FILE --out FILE
+  audit-retrieval --pack FILE --query FILE --k N --claimed FILE --samples N --seed N"
     );
     std::process::exit(2);
 }
@@ -163,6 +166,59 @@ fn main() {
                 Ok(())
             } else {
                 Err("audit failed".into())
+            }
+        })(),
+        "import-dotproof" => (|| {
+            let vectors_path = PathBuf::from(required(&args, "--vectors"));
+            let texts_path = PathBuf::from(required(&args, "--texts"));
+            let out = PathBuf::from(required(&args, "--out"));
+            let vectors = fs::read_to_string(&vectors_path)
+                .map_err(|e| format!("read {}: {e}", vectors_path.display()))?;
+            let texts = read_texts_jsonl(&texts_path)?;
+            let entries = entries_from_dotproof(&vectors, &texts)?;
+            let mut lines = String::new();
+            for entry in entries {
+                lines.push_str(&serde_json::to_string(&entry).map_err(|e| e.to_string())?);
+                lines.push('\n');
+            }
+            fs::write(&out, lines).map_err(|e| format!("write {}: {e}", out.display()))?;
+            println!("wrote DotProof entries -> {}", out.display());
+            Ok(())
+        })(),
+        "audit-retrieval" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
+            let k = required(&args, "--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            let claimed_bytes =
+                fs::read(required(&args, "--claimed")).map_err(|e| format!("read claimed: {e}"))?;
+            let claimed_value: serde_json::Value = serde_json::from_slice(&claimed_bytes)
+                .map_err(|e| format!("parse claimed: {e}"))?;
+            let claimed_items = claimed_value
+                .get("hits")
+                .and_then(|v| v.as_array())
+                .or_else(|| claimed_value.as_array())
+                .ok_or_else(|| "claimed must be a hit array or {\"hits\":[...]}".to_string())?;
+            let claimed: Vec<ClaimedHit> = claimed_items
+                .iter()
+                .cloned()
+                .map(serde_json::from_value)
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("parse claimed hits: {e}"))?;
+            let samples = required(&args, "--samples")
+                .parse::<usize>()
+                .map_err(|e| format!("--samples: {e}"))?;
+            let seed = arg(&args, "--seed")
+                .unwrap_or_else(|| "1".into())
+                .parse::<u64>()
+                .map_err(|e| format!("--seed: {e}"))?;
+            let report = audit_retrieval(&pack, &query, k, &claimed, samples, seed)?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            if report.all_proofs_ok {
+                Ok(())
+            } else {
+                Err("retrieval audit failed".into())
             }
         })(),
         _ => usage(),

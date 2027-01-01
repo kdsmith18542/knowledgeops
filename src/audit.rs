@@ -1,4 +1,5 @@
 use crate::pack::{leaf_proof, verify_leaf_proof, verify_pack, Pack};
+use crate::retrieval::{verify_claimed_retrieval, ClaimedHit};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -6,6 +7,17 @@ use std::collections::HashSet;
 pub struct AuditReport {
     pub pack_valid: bool,
     pub entry_count: usize,
+    pub sample_size: usize,
+    pub sampled_ids: Vec<String>,
+    pub all_proofs_ok: bool,
+    pub errors: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RetrievalAuditReport {
+    pub pack_valid: bool,
+    pub claimed_matches_exact_top_k: bool,
+    pub returned_proofs_ok: bool,
     pub sample_size: usize,
     pub sampled_ids: Vec<String>,
     pub all_proofs_ok: bool,
@@ -73,6 +85,59 @@ pub fn audit_leaf_sample(pack: &Pack, samples: usize, seed: u64) -> Result<Audit
         sample_size: ids.len(),
         sampled_ids: ids,
         all_proofs_ok: all_ok && errors.is_empty(),
+        errors,
+    })
+}
+
+/// Query-time audit: verify every returned id and score against exact top-k,
+/// verify inclusion proofs for the returned entries, and add leaf samples.
+/// This is the first concrete form of returned-passage + boundary auditing.
+pub fn audit_retrieval(
+    pack: &Pack,
+    query: &[i32],
+    k: usize,
+    claimed: &[ClaimedHit],
+    samples: usize,
+    seed: u64,
+) -> Result<RetrievalAuditReport, String> {
+    let mut errors = Vec::new();
+    let pack_valid = verify_pack(pack).is_ok();
+    if !pack_valid {
+        errors.extend(verify_pack(pack).err().unwrap_or_default());
+    }
+    let claimed_matches_exact_top_k = match verify_claimed_retrieval(pack, query, k, claimed) {
+        Ok(()) => true,
+        Err(e) => {
+            errors.extend(e);
+            false
+        }
+    };
+    let mut returned_proofs_ok = true;
+    for hit in claimed {
+        match leaf_proof(pack, &hit.id).and_then(|proof| verify_leaf_proof(pack, &hit.id, &proof)) {
+            Ok(()) => {}
+            Err(e) => {
+                returned_proofs_ok = false;
+                errors.push(format!("returned {}: {e}", hit.id));
+            }
+        }
+    }
+    let sample_report = audit_leaf_sample(pack, samples, seed)?;
+    if !sample_report.all_proofs_ok {
+        errors.extend(sample_report.errors.clone());
+    }
+    let all_ok = pack_valid
+        && claimed_matches_exact_top_k
+        && returned_proofs_ok
+        && sample_report.all_proofs_ok
+        && errors.is_empty();
+    Ok(RetrievalAuditReport {
+        pack_valid,
+        claimed_matches_exact_top_k,
+        returned_proofs_ok,
+        sample_size: sample_report.sample_size,
+        sampled_ids: sample_report.sampled_ids,
+        all_proofs_ok: all_ok,
         errors,
     })
 }
