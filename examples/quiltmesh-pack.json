@@ -1,5 +1,5 @@
 {
-  "format": "knowledgeops-exact-pack/0.3",
+  "format": "knowledgeops-exact-pack/0.4",
   "model": {
     "name": "Qwen3-Embedding-0.6B",
     "weights_sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
@@ -4154,6 +4154,7 @@
     "corpus_root": "3012f6aada97662c5cc9f920fb1812dafced6ec4b1d807f06f1fa73da26ba550",
     "vector_root": "3bb0f84907cb16ccb8dc167dfd46ae254e734911aff65db3cdc29ebd5ae45905",
     "leaf_root": "8ba580a259d10fd7e764929a5970e7e9f1fa1053bce47f146f7d924e2c51738b",
+    "index_root": "e1be090c47260bfc9769b8fceb54b4aec5495cf2d29a14374ffd8b894daea88c",
     "entry_count": 4
   }
 }

@@ -25,7 +25,7 @@ concurrency:
 env:
   MODEL_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
   PACK: examples/quiltmesh-pack.json
-  ROOT: 5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5
+  ROOT: 08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d
 
 jobs:
   quiltmesh:

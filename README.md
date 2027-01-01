@@ -15,12 +15,14 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 ## Status
 
 - **Implemented:** canonical pack format with model binding, corpus/vector/entry
-  Merkle roots and one pack root over the whole pack; verification and Merkle
-  inclusion proofs against a pack root that the checker supplies; publisher signatures
-  over the pack root with Ed25519 and ML-DSA-65 together; top-k by cosine
-  similarity, decided exactly with integers, with deterministic tie-break; `verify`,
-  `verify-retrieval`, `audit` and `audit-retrieval`, which check hashes, proofs and
-  ranking; and `import-dotproof` for DotProof's base64 little-endian int32 JSONL output.
+  Merkle roots, an authenticated pruning-index root and one pack root over the whole
+  pack; verification and Merkle inclusion proofs against a pack root that the checker
+  supplies; publisher signatures over the pack root with Ed25519 and ML-DSA-65
+  together; top-k by cosine similarity, decided exactly with integers, with
+  deterministic tie-break; `verify`, `verify-retrieval`, `audit` and
+  `audit-retrieval`, which check hashes, proofs and ranking; compact exact top-k
+  certificates (`certify` and `verify-certificate`) verified without the pack; and
+  `import-dotproof` for DotProof's base64 little-endian int32 JSONL output.
 - **Recomputed audits:** `audit-start` picks entries at random and writes their texts for
   DotProof, and `audit-finish` compares the recomputed vectors with the pack exactly
   (`src/recompute.rs`).
@@ -34,8 +36,7 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 - **Margins and audit plans:** `margin` computes the exact top-k boundary margin, and
   `audit-plan` previews the returned, boundary and random parts of a search audit
   (`src/policy.rs`).
-- **Next:** compact exact top-k certificate, QuiltMesh lease integration, benchmarks
-  and WASM packaging.
+- **Next:** QuiltMesh lease integration, benchmarks and WASM packaging.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -59,13 +60,17 @@ cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confide
 The QuiltMesh example is checked against its published pack root:
 
 ```sh
-ROOT=5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5
+ROOT=08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d
 cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
 cargo run --quiet -- margin --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3
 cargo run --quiet -- audit-plan --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3 --boundary 1 --samples 1 --seed 7
+cargo run --quiet -- certify --pack examples/quiltmesh-pack.json --root "$ROOT" \
+  --query examples/quiltmesh-query.json --k 3 > /tmp/certificate.json
+cargo run --quiet -- verify-certificate --certificate /tmp/certificate.json --root "$ROOT" \
+  --query examples/quiltmesh-query.json --k 3
 ```
 
 ### Ranking and scores
@@ -115,8 +120,8 @@ from the received file does not show who made it.
 
 A signature can take the place of the root; see [Signed packs](#signed-packs).
 
-Packs in formats 0.1 and 0.2 are refused. See the [changelog](CHANGELOG.md) to
-rebuild one.
+Packs in formats 0.1, 0.2 and 0.3 are refused. See the [changelog](CHANGELOG.md)
+to rebuild one.
 
 ### Signed packs
 
@@ -211,6 +216,31 @@ are not those of `DotProof.Embed`. [Development](docs/development.md#recomputing
 says how to set up DotProof, and [Design](docs/design.md#recomputed-audits) defines the
 files and the picks.
 
+### Compact top-k certificates
+
+`certify` writes a certificate that proves a `query` result is the exact top-`k`
+for a trusted pack root without sending the whole pack. `verify-certificate` checks
+it with only the certificate, the query, `k` and the publisher's root or signature:
+
+```sh
+cargo run --quiet -- certify --pack examples/quiltmesh-pack.json --root "$ROOT" \
+  --query examples/quiltmesh-query.json --k 3 > /tmp/certificate.json
+cargo run --quiet -- verify-certificate --certificate /tmp/certificate.json --root "$ROOT" \
+  --query examples/quiltmesh-query.json --k 3
+```
+
+The certificate carries the signed-root-authenticated pack header, the claimed result,
+the opened entries (returned hits and any ties) and pruned subtrees. Each pruned
+subtree has an authenticated bounding box and norm bounds committed by the pack's
+index root, and its exact integer cosine upper bound must be strictly below the
+k-th score. Opened entries are checked against the model, entry hashes and index
+leaf; every field of the claim is checked; and all entries must be covered by opened
+leaves or pruned subtrees. It can verify returned or opened entries' text and vector
+hashes, ranking, sources, scores and tie counts. It does not recompute embeddings;
+use a [recomputed audit](#recomputed-audits) for that. A compact verifier trusts the
+index bounds committed by the pack root; `verify` recomputes the index from the full
+pack and rejects a mismatch. See [Design](docs/design.md#compact-top-k-certificates).
+
 ### Importing vectors
 
 Existing DotProof embedding JSONL + text JSONL can be joined with:
@@ -253,7 +283,10 @@ entries in id order, and `verify` refuses a pack that breaks any of these rules.
 - KnowledgeOps does not run the embedding model. A recomputed audit is only as
   trustworthy as whoever ran DotProof, and it shows nothing about entries it did not pick.
 - `audit` and `audit-retrieval` check hashes, not embeddings.
-- Compact exact top-k certificates and QuiltMesh lease integration are not implemented.
+- A compact certificate relies on the pruning-index bounds committed by the trusted pack
+  root and does not recompute embeddings. Its size depends on how much of the index can be
+  pruned; in the worst case it opens every entry.
+- QuiltMesh lease integration and WebAssembly/MCP packaging are not implemented.
 
 ## License
 

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-pub const FORMAT: &str = "knowledgeops-exact-pack/0.3";
+pub const FORMAT: &str = "knowledgeops-exact-pack/0.4";
 pub const VECTOR_ENCODING: &str = "int32-q16.16";
 /// What a model hash holds when the pack's maker does not state it.
 pub const UNSPECIFIED: &str = "unspecified";
@@ -45,6 +45,8 @@ pub struct Roots {
     pub corpus_root: String,
     pub vector_root: String,
     pub leaf_root: String,
+    /// Root of the authenticated pruning index for compact top-k certificates.
+    pub index_root: String,
     pub entry_count: usize,
 }
 
@@ -91,6 +93,7 @@ impl PackHeader {
                 self.roots.corpus_root.as_bytes(),
                 self.roots.vector_root.as_bytes(),
                 self.roots.leaf_root.as_bytes(),
+                self.roots.index_root.as_bytes(),
             ],
         )
     }
@@ -210,6 +213,14 @@ fn entry_leaf(corpus: [u8; 32], vector: [u8; 32]) -> [u8; 32] {
     hash_domain(ENTRY_LEAF_DOMAIN, &[&corpus, &vector])
 }
 
+/// The entry leaf hash committed by the corpus/vector/entry trees and the
+/// pruning index.
+pub(crate) fn entry_leaf_hash(entry: &Entry, model: &ModelBinding) -> [u8; 32] {
+    let corpus = corpus_leaf(&entry.id, &entry.source, &entry.text);
+    let vector = vector_leaf(&entry.id, model, &entry.vector);
+    entry_leaf(corpus, vector)
+}
+
 fn compute_roots(entries: &[Entry], model: &ModelBinding) -> Roots {
     let corpus: Vec<[u8; 32]> = entries
         .iter()
@@ -228,6 +239,7 @@ fn compute_roots(entries: &[Entry], model: &ModelBinding) -> Roots {
         corpus_root: hex(&merkle_root(&corpus)),
         vector_root: hex(&merkle_root(&vectors)),
         leaf_root: hex(&merkle_root(&leaves)),
+        index_root: hex(&crate::index::index_root(entries, model)),
         entry_count: entries.len(),
     }
 }
@@ -326,13 +338,13 @@ fn zero_vector(id: &str) -> String {
     format!("entry {id}: vector is all zeros and has no cosine")
 }
 
-struct EntryHashes {
-    corpus: [u8; 32],
-    vector: [u8; 32],
-    leaf: [u8; 32],
+pub(crate) struct EntryHashes {
+    pub(crate) corpus: [u8; 32],
+    pub(crate) vector: [u8; 32],
+    pub(crate) leaf: [u8; 32],
 }
 
-fn hash_entry(entry: &Entry, model: &ModelBinding) -> EntryHashes {
+pub(crate) fn hash_entry(entry: &Entry, model: &ModelBinding) -> EntryHashes {
     let corpus = corpus_leaf(&entry.id, &entry.source, &entry.text);
     let vector = vector_leaf(&entry.id, model, &entry.vector);
     EntryHashes {
@@ -343,7 +355,11 @@ fn hash_entry(entry: &Entry, model: &ModelBinding) -> EntryHashes {
 }
 
 /// Check an entry's id, its vector and the hashes stored beside its content.
-fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec<String> {
+pub(crate) fn check_entry(
+    entry: &Entry,
+    model: &ModelBinding,
+    hashes: &EntryHashes,
+) -> Vec<String> {
     let mut errors = Vec::new();
     if entry.id.is_empty() {
         errors.push(EMPTY_ID.into());
@@ -390,6 +406,46 @@ fn check_header_root(header: &PackHeader, trusted: &TrustedRoot) -> Result<(), S
             hex(&root)
         ))
     }
+}
+
+/// Check the small pack header carried by a compact certificate. Unlike
+/// [`verify_pack`], this does not inspect any entries.
+pub(crate) fn check_certificate_header(
+    header: &PackHeader,
+    trusted: &TrustedRoot,
+) -> Result<(), String> {
+    check_header_root(header, trusted)?;
+    if header.format != FORMAT {
+        return Err(unsupported_format(&header.format));
+    }
+    if header.ranking != RANKING {
+        return Err(unsupported_ranking(&header.ranking));
+    }
+    if header.vector_encoding != VECTOR_ENCODING {
+        return Err(format!(
+            "unsupported vector encoding: {}",
+            header.vector_encoding
+        ));
+    }
+    if let Some(error) = check_model(&header.model).into_iter().next() {
+        return Err(error);
+    }
+    if header.roots.entry_count == 0 {
+        return Err(NO_ENTRIES.into());
+    }
+    for (name, value) in [
+        ("corpus_root", &header.roots.corpus_root),
+        ("vector_root", &header.roots.vector_root),
+        ("leaf_root", &header.roots.leaf_root),
+        ("index_root", &header.roots.index_root),
+    ] {
+        let hash =
+            parse_hex(value).ok_or_else(|| format!("{name} is not 64 hexadecimal digits"))?;
+        if hex(&hash) != *value {
+            return Err(format!("{name} is not lowercase hexadecimal"));
+        }
+    }
+    Ok(())
 }
 
 /// Verify that `pack` is internally consistent and is the pack that `trusted`
@@ -467,6 +523,9 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
     }
     if pack.roots.leaf_root != hex(&merkle_root(&entry_leaves)) {
         errors.push("leaf_root mismatch".into());
+    }
+    if pack.roots.index_root != expected.index_root {
+        errors.push("index_root mismatch".into());
     }
     if errors.is_empty() && pack.roots != expected {
         errors.push("roots do not match recomputed roots".into());

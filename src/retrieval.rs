@@ -236,7 +236,7 @@ pub fn exact_dot(a: &[i32], b: &[i32]) -> Result<i128, String> {
     Ok(sum)
 }
 
-fn norm_squared(vector: &[i32]) -> u128 {
+pub(crate) fn norm_squared(vector: &[i32]) -> u128 {
     vector
         .iter()
         .map(|x| u128::from(x.unsigned_abs()) * u128::from(x.unsigned_abs()))
