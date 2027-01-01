@@ -169,3 +169,38 @@ fn retrieval_audit_checks_returned_proofs_and_exact_ranking() {
     assert!(!report.claimed_matches_exact_top_k);
     assert!(!report.all_proofs_ok);
 }
+
+#[test]
+fn real_dotproof_pack_fixture_verifies_and_audits() {
+    let pack: knowledgeops_pack::pack::Pack =
+        serde_json::from_str(include_str!("../examples/quiltmesh-pack.json")).unwrap();
+    verify_pack(&pack).unwrap();
+    assert_eq!(pack.model.name, "Qwen3-Embedding-0.6B");
+    let query: Vec<i32> =
+        serde_json::from_str(include_str!("../examples/quiltmesh-query.json")).unwrap();
+    let claimed_value: serde_json::Value =
+        serde_json::from_str(include_str!("../examples/quiltmesh-claimed.json")).unwrap();
+    let claimed: Vec<ClaimedHit> =
+        serde_json::from_value(claimed_value.get("hits").unwrap().clone()).unwrap();
+    let report = audit_retrieval(&pack, &query, 3, &claimed, 3, 11).unwrap();
+    assert!(report.pack_valid);
+    assert!(report.claimed_matches_exact_top_k);
+    assert!(report.returned_proofs_ok);
+    assert!(report.all_proofs_ok);
+}
+
+#[test]
+fn margin_and_audit_plan_expose_boundary_risk() {
+    let pack = sample_pack();
+    let query = [10, 1, 0];
+    let margin = knowledgeops_pack::policy::retrieval_margin(&pack, &query, 2).unwrap();
+    // scores: c=21, a=20, d=19, b=10
+    assert_eq!(margin.kth_score, Some(20));
+    assert_eq!(margin.best_excluded_score, Some(19));
+    assert_eq!(margin.margin, Some(1));
+    let plan = knowledgeops_pack::policy::plan_retrieval_audit(&pack, &query, 2, 1, 1, 7).unwrap();
+    assert_eq!(plan.returned, vec!["c", "a"]);
+    assert_eq!(plan.boundary, vec!["d"]);
+    assert_eq!(plan.all_targets.len(), 4);
+    assert_eq!(plan.query_margin.as_deref(), Some("1"));
+}

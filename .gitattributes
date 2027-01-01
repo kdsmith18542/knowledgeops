@@ -1,3 +1,4 @@
+Cargo.lock text eol=lf
 # Keep line endings stable for source, documentation, workflows and data.
 *.rs text eol=lf
 *.toml text eol=lf

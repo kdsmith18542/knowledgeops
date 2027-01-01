@@ -5,9 +5,9 @@ specification pack and trials are historical; see [history](history.md).
 
 ## Problem
 
-A signed knowledge pack proves who published a file, not that its stored vectors
-are the honest output of the named embedding model on the stored text, nor that
-a returned ranking is the exact top-k. Approximate indexes and floating-point
+A signed retrieval pack proves who published its files, not that its stored
+vectors are the honest output of the named embedding model on the stored text,
+nor that a returned ranking is the exact top-k. Approximate indexes and floating-point
 pipelines also drift across CPUs, thread counts and batch sizes.
 
 Existing work covers pieces:
@@ -64,15 +64,20 @@ Implemented:
 - deterministic leaf-sampling `audit` with Merkle proofs for sampled entries;
 - `audit-retrieval` (returned proofs + exact ranking + leaf samples);
 - `import-dotproof` adapter (joins DotProof base64 little-endian int32 vector
-  JSONL with text JSONL into pack entries).
+  JSONL with text JSONL into pack entries);
+- real 4-snippet QuiltMesh pack with DotProof exact Qwen3-Embedding-0.6B vectors
+  (`examples/quiltmesh-pack.json`, model/config/tokenizer hashes pinned);
+- `bounds` helpers for random-leaf detection probability and required sample
+  sizes (`src/bounds.rs`);
+- `margin` and `audit-plan` helpers for exact top-k boundary margins and
+  returned/boundary/sampled audit target selection (`src/policy.rs`).
 
 Not yet implemented:
 
-- a real Qwen3-Embedding pack built through the DotProof adapter, e.g. from
-  QuiltMesh docs;
+- targeted-hijack detection bound/margin-aware allocation theorem (initial
+  `audit-plan` policy is implemented; formal guarantee remains to establish);
 - compact exact top-k certificate with authenticated bounds (check
   authenticated-NN prior art before claiming novelty);
-- targeted-hijack detection bound and margin-aware audit allocation;
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
 - WebAssembly/MCP packaging.

@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Pivoted to **Exact Retrieval Certificates** for portable knowledge packs; the
+- Pivoted to **Exact Retrieval Certificates** for portable retrieval packs; the
   former RAG release-check specs, .NET check command and trials were removed
   from the moving tree and preserved in Git history (see [docs/history.md](docs/history.md)).
 - Replaced the repository scaffold with a root Rust crate `knowledgeops-pack`
@@ -14,6 +14,13 @@
 - Added `import-dotproof` for DotProof JSONL vectors (base64 little-endian
   int32 Q16.16) and `audit-retrieval` (returned-passage proofs, exact ranking
   and leaf samples).
+- Added a real 4-snippet QuiltMesh pack built with DotProof exact
+  Qwen3-Embedding-0.6B vectors (`examples/quiltmesh-pack.json`), plus query and
+  claimed-result fixtures.
+- Added `bounds` library/CLI for random-leaf detection probability and required
+  sample sizes.
+- Added `margin` and `audit-plan` CLI/library for exact boundary margin and
+  returned/boundary/sampled audit target selection.
 - CI now checks Rust formatting and tests; Dependabot tracks Cargo and GitHub
   Actions.
 

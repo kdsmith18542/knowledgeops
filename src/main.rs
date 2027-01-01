@@ -1,8 +1,10 @@
 use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
+use knowledgeops_pack::bounds::{leaf_detection_probability, required_leaf_samples};
 use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
 use knowledgeops_pack::pack::{
     build_pack, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
 };
+use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::retrieval::{
     exact_top_k_with_ties, output_hits, verify_claimed_retrieval, ClaimedHit,
 };
@@ -19,7 +21,10 @@ fn usage() -> ! {
   verify-retrieval --pack FILE --query FILE --k N --claimed FILE
   audit --pack FILE --samples N --seed N
   import-dotproof --vectors FILE --texts FILE --out FILE
-  audit-retrieval --pack FILE --query FILE --k N --claimed FILE --samples N --seed N"
+  audit-retrieval --pack FILE --query FILE --k N --claimed FILE --samples N --seed N
+  bounds --entries N --corrupted M --samples K [--confidence 0.95]
+  margin --pack FILE --query FILE --k N
+  audit-plan --pack FILE --query FILE --k N --boundary N --samples N --seed N"
     );
     std::process::exit(2);
 }
@@ -220,6 +225,75 @@ fn main() {
             } else {
                 Err("retrieval audit failed".into())
             }
+        })(),
+        "bounds" => (|| {
+            let entries = required(&args, "--entries")
+                .parse::<usize>()
+                .map_err(|e| format!("--entries: {e}"))?;
+            let corrupted = required(&args, "--corrupted")
+                .parse::<usize>()
+                .map_err(|e| format!("--corrupted: {e}"))?;
+            let samples = arg(&args, "--samples")
+                .map(|s| s.parse::<usize>().map_err(|e| format!("--samples: {e}")))
+                .transpose()?;
+            let confidence = arg(&args, "--confidence")
+                .map(|s| s.parse::<f64>().map_err(|e| format!("--confidence: {e}")))
+                .transpose()?
+                .unwrap_or(0.95);
+            let detection = samples
+                .map(|k| leaf_detection_probability(entries, corrupted, k))
+                .unwrap_or(0.0);
+            let needed = required_leaf_samples(entries, corrupted, confidence);
+            let out = serde_json::json!({
+                "entries": entries,
+                "corrupted": corrupted,
+                "samples": samples,
+                "leaf_detection_probability": detection,
+                "confidence_target": confidence,
+                "required_leaf_samples": needed,
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap());
+            Ok(())
+        })(),
+        "margin" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
+            let k = required(&args, "--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            let m = retrieval_margin(&pack, &query, k)?;
+            let out = serde_json::json!({
+                "kth_score": m.kth_score.map(|v| v.to_string()),
+                "best_excluded_score": m.best_excluded_score.map(|v| v.to_string()),
+                "margin": m.margin.map(|v| v.to_string()),
+                "ties_beyond_k": m.ties_beyond_k,
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap());
+            Ok(())
+        })(),
+        "audit-plan" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
+            let k = required(&args, "--k")
+                .parse::<usize>()
+                .map_err(|e| format!("--k: {e}"))?;
+            let boundary = arg(&args, "--boundary")
+                .map(|s| s.parse::<usize>().map_err(|e| format!("--boundary: {e}")))
+                .transpose()?
+                .unwrap_or(2);
+            let samples = arg(&args, "--samples")
+                .map(|s| s.parse::<usize>().map_err(|e| format!("--samples: {e}")))
+                .transpose()?
+                .unwrap_or(0);
+            let seed = arg(&args, "--seed")
+                .unwrap_or_else(|| "1".into())
+                .parse::<u64>()
+                .map_err(|e| format!("--seed: {e}"))?;
+            let plan = plan_retrieval_audit(&pack, &query, k, boundary, samples, seed)?;
+            println!("{}", serde_json::to_string_pretty(&plan).unwrap());
+            Ok(())
         })(),
         _ => usage(),
     };
