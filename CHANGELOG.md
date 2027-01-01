@@ -19,6 +19,8 @@
   claimed-result fixtures.
 - Added `bounds` library/CLI for random-leaf detection probability and required
   sample sizes.
+- Added `margin` and `audit-plan` CLI/library for exact boundary margin and
+  returned/boundary/sampled audit target selection.
 - CI now checks Rust formatting and tests; Dependabot tracks Cargo and GitHub
   Actions.
 

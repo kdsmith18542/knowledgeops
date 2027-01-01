@@ -68,12 +68,14 @@ Implemented:
 - real 4-snippet QuiltMesh pack with DotProof exact Qwen3-Embedding-0.6B vectors
   (`examples/quiltmesh-pack.json`, model/config/tokenizer hashes pinned);
 - `bounds` helpers for random-leaf detection probability and required sample
-  sizes (`src/bounds.rs`).
+  sizes (`src/bounds.rs`);
+- `margin` and `audit-plan` helpers for exact top-k boundary margins and
+  returned/boundary/sampled audit target selection (`src/policy.rs`).
 
 Not yet implemented:
 
-- targeted-hijack detection bound and margin-aware audit allocation theorem
-  and policy;
+- targeted-hijack detection bound/margin-aware allocation theorem (initial
+  `audit-plan` policy is implemented; formal guarantee remains to establish);
 - compact exact top-k certificate with authenticated bounds (check
   authenticated-NN prior art before claiming novelty);
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and

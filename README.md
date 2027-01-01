@@ -25,6 +25,9 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
   pinned); see `examples/quiltmesh-query.json` and `examples/quiltmesh-claimed.json`.
 - **Bounds helpers:** `bounds` command/library for random-leaf detection probability
   and required sample sizes (`src/bounds.rs`).
+- **Margin-aware audit planning:** `margin` and `audit-plan` commands/library compute
+  the exact top-k boundary margin and select returned, boundary and sampled targets
+  (`src/policy.rs`).
 - **Next:** targeted-hijack & margin-aware audit allocation, compact exact top-k
   certificate, QuiltMesh lease integration, benchmarks and WASM packaging.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
@@ -46,6 +49,10 @@ cargo run --quiet -- audit --pack /tmp/pack.json --samples 4 --seed 7
 cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json \
   --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
 cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confidence 0.95
+cargo run --quiet -- margin --pack examples/quiltmesh-pack.json \
+  --query examples/quiltmesh-query.json --k 3
+cargo run --quiet -- audit-plan --pack examples/quiltmesh-pack.json \
+  --query examples/quiltmesh-query.json --k 3 --boundary 1 --samples 1 --seed 7
 ```
 
 Existing DotProof embedding JSONL + text JSONL can be joined with:
