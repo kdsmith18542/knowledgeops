@@ -4,13 +4,14 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-pub const FORMAT: &str = "knowledgeops-exact-pack/0.1";
+pub const FORMAT: &str = "knowledgeops-exact-pack/0.2";
 pub const VECTOR_ENCODING: &str = "int32-q16.16";
 
 const CORPUS_LEAF_DOMAIN: &str = "knowledgeops:corpus-leaf:v1";
 const VECTOR_LEAF_DOMAIN: &str = "knowledgeops:vector-leaf:v1";
 const ENTRY_LEAF_DOMAIN: &str = "knowledgeops:entry-leaf:v1";
 const MODEL_DOMAIN: &str = "knowledgeops:model-binding:v1";
+const PACK_ROOT_DOMAIN: &str = "knowledgeops:pack-root:v1";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ModelBinding {
@@ -50,6 +51,72 @@ pub struct Pack {
     pub chunking: String,
     pub entries: Vec<Entry>,
     pub roots: Roots,
+}
+
+/// Everything in a pack except its entries. The pack root is a hash of these
+/// fields; the entries are covered through the three Merkle roots.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PackHeader {
+    pub format: String,
+    pub model: ModelBinding,
+    pub vector_encoding: String,
+    pub chunking: String,
+    pub roots: Roots,
+}
+
+impl PackHeader {
+    /// The single hash that commits to the format, model binding, vector
+    /// encoding, chunking, entry count and all entries.
+    pub fn pack_root(&self) -> [u8; 32] {
+        hash_domain(
+            PACK_ROOT_DOMAIN,
+            &[
+                self.format.as_bytes(),
+                &model_digest(&self.model),
+                self.vector_encoding.as_bytes(),
+                self.chunking.as_bytes(),
+                &(self.roots.entry_count as u64).to_le_bytes(),
+                self.roots.corpus_root.as_bytes(),
+                self.roots.vector_root.as_bytes(),
+                self.roots.leaf_root.as_bytes(),
+            ],
+        )
+    }
+}
+
+impl Pack {
+    pub fn header(&self) -> PackHeader {
+        PackHeader {
+            format: self.format.clone(),
+            model: self.model.clone(),
+            vector_encoding: self.vector_encoding.clone(),
+            chunking: self.chunking.clone(),
+            roots: self.roots.clone(),
+        }
+    }
+}
+
+/// A pack root that the checker obtained from a source other than the pack
+/// being checked. A root computed from that same pack proves nothing about who
+/// made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrustedRoot([u8; 32]);
+
+impl TrustedRoot {
+    pub fn new(root: [u8; 32]) -> Self {
+        Self(root)
+    }
+
+    /// Parse a root written as 64 hexadecimal digits.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        parse_hex(s)
+            .map(Self)
+            .ok_or_else(|| "trusted root must be 64 hexadecimal digits".into())
+    }
+
+    pub fn to_hex(&self) -> String {
+        hex(&self.0)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -196,10 +263,86 @@ pub fn build_pack(
     })
 }
 
-pub fn verify_pack(pack: &Pack) -> Result<(), Vec<String>> {
+struct EntryHashes {
+    corpus: [u8; 32],
+    vector: [u8; 32],
+    leaf: [u8; 32],
+}
+
+fn hash_entry(entry: &Entry, model: &ModelBinding) -> EntryHashes {
+    let corpus = corpus_leaf(&entry.id, &entry.source, &entry.text);
+    let vector = vector_leaf(&entry.id, model, &entry.vector);
+    EntryHashes {
+        corpus,
+        vector,
+        leaf: entry_leaf(corpus, vector),
+    }
+}
+
+/// Check an entry's vector length and the hashes stored beside its content.
+fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec<String> {
+    let mut errors = Vec::new();
+    if entry.vector.len() != model.dimension {
+        errors.push(format!(
+            "entry {}: vector length {} != model dimension {}",
+            entry.id,
+            entry.vector.len(),
+            model.dimension
+        ));
+    }
+    if hex(&crate::merkle::sha256(entry.text.as_bytes())) != entry.text_sha256 {
+        errors.push(format!("entry {}: text_sha256 mismatch", entry.id));
+    }
+    let vb = vector_bytes(&entry.vector);
+    if hex(&hash_domain("knowledgeops:vector-bytes:v1", &[&vb])) != entry.vector_sha256 {
+        errors.push(format!("entry {}: vector_sha256 mismatch", entry.id));
+    }
+    if hex(&hashes.leaf) != entry.leaf_sha256 {
+        errors.push(format!("entry {}: leaf_sha256 mismatch", entry.id));
+    }
+    errors
+}
+
+fn unsupported_format(format: &str) -> String {
+    format!("unsupported format: {format} (expected {FORMAT}; rebuild the pack from its entries)")
+}
+
+fn check_header_root(header: &PackHeader, trusted: &TrustedRoot) -> Result<(), String> {
+    let root = header.pack_root();
+    if root == trusted.0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "pack root mismatch: trusted {}, pack has {}",
+            trusted.to_hex(),
+            hex(&root)
+        ))
+    }
+}
+
+/// Verify that `pack` is internally consistent and is the pack that `trusted`
+/// commits to.
+pub fn verify_pack(pack: &Pack, trusted: &TrustedRoot) -> Result<(), Vec<String>> {
+    let mut errors = check_consistency(pack).err().unwrap_or_default();
+    if let Err(error) = check_header_root(&pack.header(), trusted) {
+        errors.push(error);
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Check a pack against the hashes stored inside it.
+///
+/// This finds damage and incomplete edits. It is not evidence of authenticity,
+/// because anyone can change a pack and recompute its hashes. Use
+/// [`verify_pack`] to check a pack received from someone else.
+pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
     if pack.format != FORMAT {
-        errors.push(format!("unsupported format: {}", pack.format));
+        errors.push(unsupported_format(&pack.format));
     }
     if pack.vector_encoding != VECTOR_ENCODING {
         errors.push(format!(
@@ -221,32 +364,11 @@ pub fn verify_pack(pack: &Pack) -> Result<(), Vec<String>> {
         if !seen.insert(entry.id.clone()) {
             errors.push(format!("duplicate entry id: {}", entry.id));
         }
-        if entry.vector.len() != pack.model.dimension {
-            errors.push(format!(
-                "entry {}: vector length {} != model dimension {}",
-                entry.id,
-                entry.vector.len(),
-                pack.model.dimension
-            ));
-        }
-        let text_hash = hex(&crate::merkle::sha256(entry.text.as_bytes()));
-        if text_hash != entry.text_sha256 {
-            errors.push(format!("entry {}: text_sha256 mismatch", entry.id));
-        }
-        let vb = vector_bytes(&entry.vector);
-        let vhash = hex(&hash_domain("knowledgeops:vector-bytes:v1", &[&vb]));
-        if vhash != entry.vector_sha256 {
-            errors.push(format!("entry {}: vector_sha256 mismatch", entry.id));
-        }
-        let corpus = corpus_leaf(&entry.id, &entry.source, &entry.text);
-        let vector = vector_leaf(&entry.id, &pack.model, &entry.vector);
-        let leaf = entry_leaf(corpus, vector);
-        if hex(&leaf) != entry.leaf_sha256 {
-            errors.push(format!("entry {}: leaf_sha256 mismatch", entry.id));
-        }
-        corpus_leaves.push(corpus);
-        vector_leaves.push(vector);
-        entry_leaves.push(leaf);
+        let hashes = hash_entry(entry, &pack.model);
+        errors.extend(check_entry(entry, &pack.model, &hashes));
+        corpus_leaves.push(hashes.corpus);
+        vector_leaves.push(hashes.vector);
+        entry_leaves.push(hashes.leaf);
     }
     let expected = compute_roots(&pack.entries, &pack.model);
     if pack.roots.entry_count != pack.entries.len() {
@@ -309,59 +431,59 @@ pub fn leaf_proof(pack: &Pack, id: &str) -> Result<LeafProof, String> {
     })
 }
 
-pub fn verify_leaf_proof(pack: &Pack, id: &str, proof: &LeafProof) -> Result<(), String> {
-    if proof.id != id {
+/// Verify that `entry` is at `proof.index` in the pack that `trusted` commits to.
+///
+/// Only the header, the entry and its proof are needed, not the whole pack. The
+/// header is checked against `trusted` before its roots and entry count are used.
+pub fn verify_leaf_proof(
+    header: &PackHeader,
+    trusted: &TrustedRoot,
+    entry: &Entry,
+    proof: &LeafProof,
+) -> Result<(), String> {
+    check_header_root(header, trusted)?;
+    if header.format != FORMAT {
+        return Err(unsupported_format(&header.format));
+    }
+    if proof.id != entry.id {
         return Err("proof id does not match entry".into());
     }
-    let index = pack
-        .entries
-        .iter()
-        .position(|e| e.id == id)
-        .ok_or_else(|| format!("entry not found: {id}"))?;
-    if proof.index != index {
-        return Err("proof index does not match entry position".into());
+    let hashes = hash_entry(entry, &header.model);
+    if let Some(error) = check_entry(entry, &header.model, &hashes)
+        .into_iter()
+        .next()
+    {
+        return Err(error);
     }
-    let entry = &pack.entries[index];
-    let corpus = corpus_leaf(&entry.id, &entry.source, &entry.text);
-    let vector = vector_leaf(&entry.id, &pack.model, &entry.vector);
-    let leaf = entry_leaf(corpus, vector);
-    let parse = |items: &[String]| -> Result<Vec<[u8; 32]>, String> {
-        items
+    let count = header.roots.entry_count;
+    for (name, leaf, siblings, root) in [
+        (
+            "corpus",
+            hashes.corpus,
+            &proof.corpus_siblings,
+            &header.roots.corpus_root,
+        ),
+        (
+            "vector",
+            hashes.vector,
+            &proof.vector_siblings,
+            &header.roots.vector_root,
+        ),
+        (
+            "leaf",
+            hashes.leaf,
+            &proof.leaf_siblings,
+            &header.roots.leaf_root,
+        ),
+    ] {
+        let root = parse_hex(root).ok_or_else(|| format!("bad {name} root"))?;
+        let siblings = siblings
             .iter()
             .map(|s| parse_hex(s).ok_or_else(|| "bad proof hash".to_string()))
-            .collect()
-    };
-    let corpus_root =
-        parse_hex(&pack.roots.corpus_root).ok_or_else(|| "bad corpus root".to_string())?;
-    let vector_root =
-        parse_hex(&pack.roots.vector_root).ok_or_else(|| "bad vector root".to_string())?;
-    let leaf_root = parse_hex(&pack.roots.leaf_root).ok_or_else(|| "bad leaf root".to_string())?;
-    if !verify_merkle_proof(
-        corpus,
-        index,
-        pack.entries.len(),
-        &parse(&proof.corpus_siblings)?,
-        corpus_root,
-    ) {
-        return Err("corpus proof failed".into());
-    }
-    if !verify_merkle_proof(
-        vector,
-        index,
-        pack.entries.len(),
-        &parse(&proof.vector_siblings)?,
-        vector_root,
-    ) {
-        return Err("vector proof failed".into());
-    }
-    if !verify_merkle_proof(
-        leaf,
-        index,
-        pack.entries.len(),
-        &parse(&proof.leaf_siblings)?,
-        leaf_root,
-    ) {
-        return Err("leaf proof failed".into());
+            .collect::<Result<Vec<_>, _>>()?;
+        if !verify_merkle_proof(leaf, proof.index, count, &siblings, root) {
+            return Err(format!("{name} proof failed"));
+        }
     }
     Ok(())
 }

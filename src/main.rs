@@ -1,8 +1,10 @@
 use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
 use knowledgeops_pack::bounds::{leaf_detection_probability, required_leaf_samples};
 use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
+use knowledgeops_pack::merkle::hex;
 use knowledgeops_pack::pack::{
-    build_pack, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
+    build_pack, check_consistency, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
+    TrustedRoot,
 };
 use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::retrieval::{
@@ -16,15 +18,18 @@ fn usage() -> ! {
     eprintln!(
         "kops-pack commands:
   build --entries FILE --out FILE [--model-name NAME --weights-sha256 H --config-sha256 H --tokenizer-sha256 H --arithmetic A --activation-bits N --dimension N --chunking TEXT]
-  verify --pack FILE
-  query --pack FILE --query FILE --k N
-  verify-retrieval --pack FILE --query FILE --k N --claimed FILE
-  audit --pack FILE --samples N --seed N
+  root --pack FILE
+  verify --pack FILE --root HEX
+  query --pack FILE --root HEX --query FILE --k N
+  verify-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE
+  audit --pack FILE --root HEX --samples N --seed N
   import-dotproof --vectors FILE --texts FILE --out FILE
-  audit-retrieval --pack FILE --query FILE --k N --claimed FILE --samples N --seed N
+  audit-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE --samples N --seed N
   bounds --entries N --corrupted M --samples K [--confidence 0.95]
-  margin --pack FILE --query FILE --k N
-  audit-plan --pack FILE --query FILE --k N --boundary N --samples N --seed N"
+  margin --pack FILE --root HEX --query FILE --k N
+  audit-plan --pack FILE --root HEX --query FILE --k N --boundary N --samples N --seed N
+
+--root is the pack root obtained from the pack's publisher, not from the pack itself."
     );
     std::process::exit(2);
 }
@@ -40,6 +45,12 @@ fn required(args: &[String], name: &str) -> String {
         eprintln!("missing {name}");
         usage();
     })
+}
+
+/// The trusted root is always required: a pack that only agrees with its own
+/// hashes may have been rebuilt by anyone.
+fn trusted_root(args: &[String]) -> Result<TrustedRoot, String> {
+    TrustedRoot::parse(&required(args, "--root")).map_err(|e| format!("--root: {e}"))
 }
 
 fn parse_query(path: &PathBuf) -> Result<Vec<i32>, String> {
@@ -102,21 +113,37 @@ fn main() {
                 pack.entries.len(),
                 out.display()
             );
+            println!("pack root: {}", hex(&pack.header().pack_root()));
+            Ok(())
+        })(),
+        "root" => (|| {
+            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            check_consistency(&pack).map_err(|e| e.join("\n"))?;
+            println!("{}", hex(&pack.header().pack_root()));
+            eprintln!(
+                "note: this root was computed from the pack itself and does not show who made it"
+            );
             Ok(())
         })(),
         "verify" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            match verify_pack(&pack) {
+            match verify_pack(&pack, &trusted) {
                 Ok(()) => {
-                    println!("ok: {} entries verified", pack.entries.len());
+                    println!(
+                        "ok: {} entries verified against trusted root {}",
+                        pack.entries.len(),
+                        trusted.to_hex()
+                    );
                     Ok(())
                 }
                 Err(errors) => Err(errors.join("\n")),
             }
         })(),
         "query" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
             let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
             let k = required(&args, "--k")
                 .parse::<usize>()
@@ -127,8 +154,8 @@ fn main() {
             Ok(())
         })(),
         "verify-retrieval" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            verify_pack(&pack).map_err(|e| e.join("\n"))?;
             let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
             let k = required(&args, "--k")
                 .parse::<usize>()
@@ -148,7 +175,7 @@ fn main() {
                 .map(serde_json::from_value)
                 .collect::<Result<_, _>>()
                 .map_err(|e| format!("parse claimed hits: {e}"))?;
-            match verify_claimed_retrieval(&pack, &query, k, &claimed) {
+            match verify_claimed_retrieval(&pack, &trusted, &query, k, &claimed) {
                 Ok(()) => {
                     println!("ok: claimed retrieval matches exact top-{k}");
                     Ok(())
@@ -157,6 +184,7 @@ fn main() {
             }
         })(),
         "audit" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
             let samples = required(&args, "--samples")
                 .parse::<usize>()
@@ -165,7 +193,7 @@ fn main() {
                 .unwrap_or_else(|| "1".into())
                 .parse::<u64>()
                 .map_err(|e| format!("--seed: {e}"))?;
-            let report = audit_leaf_sample(&pack, samples, seed)?;
+            let report = audit_leaf_sample(&pack, &trusted, samples, seed)?;
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
             if report.all_proofs_ok && report.pack_valid {
                 Ok(())
@@ -191,6 +219,7 @@ fn main() {
             Ok(())
         })(),
         "audit-retrieval" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
             let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
             let k = required(&args, "--k")
@@ -218,7 +247,7 @@ fn main() {
                 .unwrap_or_else(|| "1".into())
                 .parse::<u64>()
                 .map_err(|e| format!("--seed: {e}"))?;
-            let report = audit_retrieval(&pack, &query, k, &claimed, samples, seed)?;
+            let report = audit_retrieval(&pack, &trusted, &query, k, &claimed, samples, seed)?;
             println!("{}", serde_json::to_string_pretty(&report).unwrap());
             if report.all_proofs_ok {
                 Ok(())
@@ -256,8 +285,9 @@ fn main() {
             Ok(())
         })(),
         "margin" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
             let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
             let k = required(&args, "--k")
                 .parse::<usize>()
@@ -273,8 +303,9 @@ fn main() {
             Ok(())
         })(),
         "audit-plan" => (|| {
+            let trusted = trusted_root(&args)?;
             let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            verify_pack(&pack).map_err(|e| e.join("\n"))?;
+            verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
             let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
             let k = required(&args, "--k")
                 .parse::<usize>()

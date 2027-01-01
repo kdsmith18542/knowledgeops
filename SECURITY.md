@@ -33,6 +33,11 @@ reports at this stage include:
 - This is an early prototype; no security guarantee or production readiness is
   claimed. It does not yet verify model recomputation receipts for real
   embeddings or implement targeted-hijack audit bounds.
+- Checks are only as trustworthy as the pack root given to them. Packs are not
+  signed, so the checker must get the root from the publisher over a trusted
+  channel, not from the pack or a copy of it.
+- A matching pack root shows which pack was checked, not that its vectors are the
+  named model's output for its text.
 - DotProof exact-embedding integration, real Qwen3 retrieval packs, QuiltMesh integration
   and performance claims are planned, not completed.
 - Model outputs and retrieved passages are not proof of truthfulness.

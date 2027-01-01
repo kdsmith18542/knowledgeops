@@ -1,10 +1,13 @@
-use crate::pack::{leaf_proof, verify_leaf_proof, verify_pack, Pack};
-use crate::retrieval::{verify_claimed_retrieval, ClaimedHit};
+use crate::pack::{leaf_proof, verify_leaf_proof, verify_pack, Pack, TrustedRoot};
+use crate::retrieval::{compare_with_exact_top_k, ClaimedHit};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AuditReport {
+    /// The trusted root that the checker supplied.
+    pub trusted_root: String,
+    /// The pack is consistent and matches `trusted_root`.
     pub pack_valid: bool,
     pub entry_count: usize,
     pub sample_size: usize,
@@ -15,6 +18,9 @@ pub struct AuditReport {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RetrievalAuditReport {
+    /// The trusted root that the checker supplied.
+    pub trusted_root: String,
+    /// The pack is consistent and matches `trusted_root`.
     pub pack_valid: bool,
     pub claimed_matches_exact_top_k: bool,
     pub returned_proofs_ok: bool,
@@ -46,17 +52,34 @@ fn sample_indices(n: usize, k: usize, seed: u64) -> Vec<usize> {
     out
 }
 
-/// Amber-style random-leaf audit, plus Merkle inclusion proofs to the three
-/// committed roots. A single-leaf reference implementation: the verifier checks
-/// leaf content, vectors and proofs without recomputing the whole pack.
-pub fn audit_leaf_sample(pack: &Pack, samples: usize, seed: u64) -> Result<AuditReport, String> {
+fn prove_and_verify(pack: &Pack, trusted: &TrustedRoot, id: &str) -> Result<(), String> {
+    let proof = leaf_proof(pack, id)?;
+    let entry = pack
+        .entries
+        .get(proof.index)
+        .ok_or_else(|| format!("entry not found: {id}"))?;
+    verify_leaf_proof(&pack.header(), trusted, entry, &proof)
+}
+
+/// Amber-style random-leaf audit. Verifies the pack against the trusted root,
+/// then checks the content, vector and inclusion proof of each sampled entry.
+pub fn audit_leaf_sample(
+    pack: &Pack,
+    trusted: &TrustedRoot,
+    samples: usize,
+    seed: u64,
+) -> Result<AuditReport, String> {
     let mut errors = Vec::new();
-    let pack_valid = verify_pack(pack).is_ok();
-    if !pack_valid {
-        errors.extend(verify_pack(pack).err().unwrap_or_default());
-    }
+    let pack_valid = match verify_pack(pack, trusted) {
+        Ok(()) => true,
+        Err(e) => {
+            errors.extend(e);
+            false
+        }
+    };
     if pack.entries.is_empty() || samples == 0 {
         return Ok(AuditReport {
+            trusted_root: trusted.to_hex(),
             pack_valid,
             entry_count: pack.entries.len(),
             sample_size: 0,
@@ -71,7 +94,7 @@ pub fn audit_leaf_sample(pack: &Pack, samples: usize, seed: u64) -> Result<Audit
     for idx in indices {
         let id = pack.entries[idx].id.clone();
         ids.push(id.clone());
-        match leaf_proof(pack, &id).and_then(|proof| verify_leaf_proof(pack, &id, &proof)) {
+        match prove_and_verify(pack, trusted, &id) {
             Ok(()) => {}
             Err(e) => {
                 all_ok = false;
@@ -80,6 +103,7 @@ pub fn audit_leaf_sample(pack: &Pack, samples: usize, seed: u64) -> Result<Audit
         }
     }
     Ok(AuditReport {
+        trusted_root: trusted.to_hex(),
         pack_valid,
         entry_count: pack.entries.len(),
         sample_size: ids.len(),
@@ -89,11 +113,13 @@ pub fn audit_leaf_sample(pack: &Pack, samples: usize, seed: u64) -> Result<Audit
     })
 }
 
-/// Query-time audit: verify every returned id and score against exact top-k,
-/// verify inclusion proofs for the returned entries, and add leaf samples.
+/// Query-time audit: verify the pack against the trusted root, every returned id
+/// and score against exact top-k, and inclusion proofs for the returned entries,
+/// then add leaf samples.
 /// This is the first concrete form of returned-passage + boundary auditing.
 pub fn audit_retrieval(
     pack: &Pack,
+    trusted: &TrustedRoot,
     query: &[i32],
     k: usize,
     claimed: &[ClaimedHit],
@@ -101,11 +127,14 @@ pub fn audit_retrieval(
     seed: u64,
 ) -> Result<RetrievalAuditReport, String> {
     let mut errors = Vec::new();
-    let pack_valid = verify_pack(pack).is_ok();
-    if !pack_valid {
-        errors.extend(verify_pack(pack).err().unwrap_or_default());
-    }
-    let claimed_matches_exact_top_k = match verify_claimed_retrieval(pack, query, k, claimed) {
+    let pack_valid = match verify_pack(pack, trusted) {
+        Ok(()) => true,
+        Err(e) => {
+            errors.extend(e);
+            false
+        }
+    };
+    let claimed_matches_exact_top_k = match compare_with_exact_top_k(pack, query, k, claimed) {
         Ok(()) => true,
         Err(e) => {
             errors.extend(e);
@@ -114,7 +143,7 @@ pub fn audit_retrieval(
     };
     let mut returned_proofs_ok = true;
     for hit in claimed {
-        match leaf_proof(pack, &hit.id).and_then(|proof| verify_leaf_proof(pack, &hit.id, &proof)) {
+        match prove_and_verify(pack, trusted, &hit.id) {
             Ok(()) => {}
             Err(e) => {
                 returned_proofs_ok = false;
@@ -122,7 +151,7 @@ pub fn audit_retrieval(
             }
         }
     }
-    let sample_report = audit_leaf_sample(pack, samples, seed)?;
+    let sample_report = audit_leaf_sample(pack, trusted, samples, seed)?;
     if !sample_report.all_proofs_ok {
         errors.extend(sample_report.errors.clone());
     }
@@ -132,6 +161,7 @@ pub fn audit_retrieval(
         && sample_report.all_proofs_ok
         && errors.is_empty();
     Ok(RetrievalAuditReport {
+        trusted_root: trusted.to_hex(),
         pack_valid,
         claimed_matches_exact_top_k,
         returned_proofs_ok,

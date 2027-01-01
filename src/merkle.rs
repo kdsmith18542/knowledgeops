@@ -81,6 +81,9 @@ pub fn merkle_proof(leaves: &[[u8; 32]], index: usize) -> Option<Vec<[u8; 32]>> 
     Some(siblings)
 }
 
+/// Verify an inclusion proof. The tree is padded to a power of two and its root
+/// does not encode `total_leaves`, so the caller must take the count from an
+/// authenticated source, as `pack::verify_leaf_proof` does with the pack root.
 pub fn verify_merkle_proof(
     leaf: [u8; 32],
     index: usize,

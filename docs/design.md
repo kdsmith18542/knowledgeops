@@ -48,7 +48,7 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
 DotProof is used as the pinned exact-embedding backend; it is not rewritten
 here. Samay is a separate project and not part of this design.
 
-## Pack prototype (v0.1)
+## Pack prototype (format 0.2)
 
 Source: root Rust crate `knowledgeops-pack`, binary `kops-pack`.
 
@@ -56,9 +56,13 @@ Implemented:
 
 - canonical JSON pack with model binding, per-entry text/vector/leaf SHA-256
   hashes and corpus, vector and entry Merkle roots;
-- deterministic Merkle inclusion proofs;
+- one pack root over the whole pack, supplied by the checker (see
+  [Pack root](#pack-root));
+- Merkle inclusion proofs that verify against the pack root from the pack header,
+  one entry and its proof;
 - exact `i128` dot-product top-k with deterministic id tie-break and tie count;
-- `verify` (detects tampered text, vectors, ids and roots);
+- `verify` (detects tampered text, vectors, ids and roots, and packs that do not
+  match the trusted root);
 - `verify-retrieval` (checks a claimed top-k against exact recomputation from
   the pack);
 - deterministic leaf-sampling `audit` with Merkle proofs for sampled entries;
@@ -82,6 +86,40 @@ Not yet implemented:
   ultrafine;
 - WebAssembly/MCP packaging.
 
+## Pack root
+
+The pack root is the domain-separated, length-prefixed SHA-256 hash
+(`hash_domain` in `src/merkle.rs`) under `knowledgeops:pack-root:v1` of, in order:
+
+1. `format` (UTF-8);
+2. the model binding digest (32 bytes), which covers the model name, weights,
+   config and tokenizer hashes, arithmetic, activation bits and dimension;
+3. `vector_encoding` (UTF-8);
+4. `chunking` (UTF-8);
+5. `entry_count` (unsigned 64-bit little-endian);
+6. `corpus_root`, `vector_root` and `leaf_root`, each as its 64-character
+   lowercase hexadecimal string.
+
+**Trust.** The checker supplies the root from a source other than the pack. The
+root is not stored in the pack file. Library functions that verify take it as a
+`TrustedRoot`, and every CLI command that checks a pack or a retrieval requires
+`--root`. `check_consistency` and the `root` command compare a pack only with its
+own hashes; they detect damage, not replacement.
+
+**Library functions that only compute.** `exact_top_k_with_ties`,
+`retrieval_margin` and `plan_retrieval_audit` do not authenticate the pack they
+are given. Call `verify_pack` first for a pack from someone else.
+
+**Entry count.** Merkle trees are padded to a power of two, so a Merkle root alone
+does not fix the number of entries. Inclusion proofs take the count from the
+header after the header has been checked against the trusted root.
+
+**Signatures.** Packs are not signed. A detached signature can cover the 32-byte
+pack root without changing the pack format.
+
+**Versions.** The format string is part of the root. Format 0.1 had no pack root;
+0.1 packs are refused and must be rebuilt from their entries.
+
 ## Quick start
 
 ```sh
@@ -89,10 +127,11 @@ cargo test --locked
 cargo run --quiet -- build \
   --entries examples/mini-pack-entries.jsonl --out /tmp/pack.json \
   --model-name test-model --dimension 3
-cargo run --quiet -- verify --pack /tmp/pack.json
+ROOT=$(cargo run --quiet -- root --pack /tmp/pack.json)
+cargo run --quiet -- verify --pack /tmp/pack.json --root "$ROOT"
 cargo run --quiet -- query \
-  --pack /tmp/pack.json --query examples/query.json --k 2
-cargo run --quiet -- audit --pack /tmp/pack.json --samples 4 --seed 7
+  --pack /tmp/pack.json --root "$ROOT" --query examples/query.json --k 2
+cargo run --quiet -- audit --pack /tmp/pack.json --root "$ROOT" --samples 4 --seed 7
 ```
 
 ## Non-goals

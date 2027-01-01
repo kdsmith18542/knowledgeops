@@ -1,4 +1,4 @@
-use crate::pack::Pack;
+use crate::pack::{verify_pack, Pack, TrustedRoot};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,7 +87,21 @@ pub fn output_hits(hits: &[ScoredEntry]) -> Vec<QueryOutput> {
         .collect()
 }
 
+/// Verify `pack` against `trusted`, then compare the claimed hits with the exact
+/// top-k computed from it.
 pub fn verify_claimed_retrieval(
+    pack: &Pack,
+    trusted: &TrustedRoot,
+    query: &[i32],
+    k: usize,
+    claimed: &[ClaimedHit],
+) -> Result<(), Vec<String>> {
+    verify_pack(pack, trusted)?;
+    compare_with_exact_top_k(pack, query, k, claimed)
+}
+
+/// Compare the claimed hits with the exact top-k. Does not authenticate `pack`.
+pub(crate) fn compare_with_exact_top_k(
     pack: &Pack,
     query: &[i32],
     k: usize,

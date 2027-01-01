@@ -2,8 +2,28 @@
 
 ## [Unreleased]
 
+### Security
+
+- Packs are verified against a pack root that the checker supplies. Previously a
+  pack was compared only with the hashes stored inside it, so a pack that was
+  changed and rebuilt passed every check.
+- The pack root also covers the chunking label and the entry count, which no hash
+  covered before.
+
 ### Changed
 
+- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.2`. Format 0.1
+  packs are refused. Rebuild them with `build` from the original entries and the
+  same options, or recover the entries from a 0.1 pack you trust:
+  `jq -c '.entries[] | {id, source, text, vector}' old-pack.json > entries.jsonl`.
+- **Breaking:** `verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`,
+  `margin` and `audit-plan` require `--root`. `build` prints the pack root, and the
+  new `root` command prints it for an existing pack.
+- **Breaking:** `verify_pack`, `verify_claimed_retrieval`, `audit_leaf_sample` and
+  `audit_retrieval` take a `TrustedRoot`. `verify_leaf_proof` takes the pack
+  header, a `TrustedRoot`, the entry and its proof. `check_consistency` keeps the
+  previous self-check.
+- Audit reports include `trusted_root`.
 - Pivoted to **Exact Retrieval Certificates** for portable retrieval packs; the
   former RAG release-check specs, .NET check command and trials were removed
   from the moving tree and preserved in Git history (see [docs/history.md](docs/history.md)).
