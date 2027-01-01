@@ -18,6 +18,7 @@ ZIP_NAME = PACK["zip_path"]().name
 PRIVATE_DIR = "internal-docs"
 REQUIRED = [
     "README.md",
+    "LICENSE",
     "SECURITY.md",
     "CHANGELOG.md",
     "docs/development.md",

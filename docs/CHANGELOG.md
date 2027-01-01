@@ -8,6 +8,7 @@
 - Claims and the retrieval optimizer are conditional on recorded decision tests (ADR-0007).
 - One MVP definition replaces the two in 0.1.0. Phases and work packages are renumbered.
 - The first real test data is public documentation history from the maintainer's own projects, then VersionQA.
+- The project is licensed under Apache 2.0.
 
 ### Fixed
 
