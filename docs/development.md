@@ -16,6 +16,7 @@ phases and exit gates.
 | `src/KnowledgeOps.Cli/` | The `knowledgeops` command |
 | `tests/KnowledgeOps.UnitTests/` | Unit tests |
 | `tests/KnowledgeOps.FakeApp/` | A small program that the tests check as if it were an application |
+| `trials/` | Trials on real document updates: protocol, questions, scripts and results |
 | `docs/` | Specification pack: charter, requirements, architecture, domain model, engine specs, security, roadmap, backlog and agent rules |
 | `docs/docs/adr/` | Architecture decision records included in the spec pack |
 | `docs/schemas/` | Illustrative JSON example contracts (not frozen production schemas) |
