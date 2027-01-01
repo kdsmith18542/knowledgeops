@@ -24,3 +24,14 @@ jobs:
         run: cargo fmt --check
       - name: Test
         run: cargo test --locked
+
+  checks:
+    name: Checks
+    needs: [test]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every job above
+        run: |
+          echo "test: ${{ needs.test.result }}"
+          [ "${{ needs.test.result }}" = success ]
