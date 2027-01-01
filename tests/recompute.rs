@@ -12,7 +12,7 @@ use knowledgeops_pack::recompute::{
     SeedSource, Verdict, DOTPROOF_CONFIG_SHA256, DOTPROOF_MAX_TOKENS, DOTPROOF_TOKENIZER_SHA256,
     DOTPROOF_WEIGHTS_SHA256,
 };
-use knowledgeops_pack::retrieval::{exact_top_k_with_ties, ClaimedHit};
+use knowledgeops_pack::retrieval::Claim;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -120,16 +120,8 @@ fn query() -> Query {
     }
 }
 
-fn claim(pack: &Pack, query: &Query, k: usize) -> Vec<ClaimedHit> {
-    exact_top_k_with_ties(pack, &query.vector, k)
-        .unwrap()
-        .0
-        .into_iter()
-        .map(|hit| ClaimedHit {
-            id: hit.id,
-            score: Some(hit.score),
-        })
-        .collect()
+fn claim(pack: &Pack, query: &Query, k: usize) -> Claim {
+    Claim::exact(pack, &query.vector, k).unwrap()
 }
 
 fn audit_search(pack: &Pack, root: &TrustedRoot, query: &Query, samples: usize) -> RecomputeReport {
@@ -260,7 +252,7 @@ fn wrong_search_result_fails() {
     let challenge = start(&pack, &root, Some(search), 1, SEED, SeedSource::System).unwrap();
     let texts = challenge.texts_jsonl(&pack, &root, Some(&query)).unwrap();
     let mut claimed = claim(&pack, &query, 3);
-    claimed.swap(0, 2);
+    claimed.hits.swap(0, 2);
     let report = finish(
         &pack,
         &root,
@@ -273,7 +265,7 @@ fn wrong_search_result_fails() {
     assert_eq!(report.claimed_matches_exact_top_k, Some(false));
     assert_eq!(report.verdict, Verdict::Failed);
 
-    for (q, c) in [(Some(&query), None), (None, Some(claimed.as_slice()))] {
+    for (q, c) in [(Some(&query), None), (None, Some(&claimed))] {
         finish(&pack, &root, &challenge, q, c, &answer(&texts)).unwrap_err();
     }
     let mut other = query.clone();
@@ -533,10 +525,10 @@ fn commands_audit_a_search() {
     assert!(!run(&start).status.success(), "existing files are kept");
 
     let claimed = dir.join("claimed.json");
-    let hits: serde_json::Value =
-        serde_json::from_str(include_str!("../examples/quiltmesh-claimed.json")).unwrap();
-    let top_two = serde_json::to_vec(&hits["hits"].as_array().unwrap()[..2]).unwrap();
-    std::fs::write(&claimed, top_two).unwrap();
+    let query: Vec<i32> =
+        serde_json::from_str(include_str!("../examples/quiltmesh-query.json")).unwrap();
+    let top_two = Claim::exact(&quiltmesh_pack(), &query, 2).unwrap();
+    std::fs::write(&claimed, serde_json::to_vec(&top_two).unwrap()).unwrap();
     let vectors = dir.join("vectors.jsonl");
     let answers = answer_from_pack(&std::fs::read_to_string(dir.join("texts.jsonl")).unwrap());
     let challenge = dir.join("challenge.json");

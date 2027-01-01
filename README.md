@@ -27,7 +27,8 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 - **Real fixture:** `examples/quiltmesh-pack.json` is a 4-snippet pack built
   with DotProof exact Qwen3-Embedding-0.6B vectors (model/config/tokenizer SHA-256
   pinned); see `examples/quiltmesh-query.json` and `examples/quiltmesh-claimed.json`.
-  A recomputed audit found all four vectors equal to DotProof's output, bit for bit.
+  A recomputed audit found all four vectors equal to DotProof's output, bit for bit. The
+  query is stored as a vector only, without its text, so it has not been recomputed.
 - **Bounds helpers:** `bounds` command/library for random-leaf detection probability
   and required sample sizes (`src/bounds.rs`).
 - **Margins and audit plans:** `margin` computes the exact top-k boundary margin, and
@@ -81,7 +82,14 @@ covers it.
 ```
 
 The cosine is `dot / sqrt(entry_norm_squared * query_norm_squared)`, here about
-0.6066. `verify-retrieval` and `audit-retrieval` compare ids and scores exactly.
+0.6066.
+
+The output of `query` is a claim: it names the pack root, the query vector's hash, `k` and
+the ranking rule, and lists the id, source and score of every hit. Give it to
+`verify-retrieval`, `audit-retrieval` or `audit-finish` as `--claimed`. They compare every
+field with the exact result for the root, query and `k` that the checker supplies, and
+refuse a claim with a missing or unknown field. [Design](docs/design.md#claimed-results)
+defines the format.
 
 `margin` prints the scores on both sides of the top-k boundary and
 `margin_at_least`, a lower bound on the cosine gap between them.
@@ -219,7 +227,11 @@ Entry input is one JSON object per line:
 
 Vectors are exact integers (the `import-dotproof` adapter consumes DotProof
 base64 little-endian int32 Q16.16 vector JSONL). Pack manifests bind the
-model/tokenizer/config hashes passed on `build`.
+model/tokenizer/config hashes passed on `build`. Each one is a SHA-256 hash of 64
+hexadecimal digits; a hash that is left out is recorded as `unspecified`.
+
+A pack needs at least one entry, and every entry needs its own non-empty id. `build` puts
+entries in id order, and `verify` refuses a pack that breaks any of these rules.
 
 ## Documentation
 

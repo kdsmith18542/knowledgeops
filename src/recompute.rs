@@ -12,7 +12,7 @@ use crate::dotproof::decode_vector_base64;
 use crate::merkle::{hash_domain, hex, parse_hex};
 use crate::pack::{model_digest, verify_pack, ModelBinding, Pack, TrustedRoot};
 use crate::policy::searched_entries;
-use crate::retrieval::{compare_with_exact_top_k, ClaimedHit};
+use crate::retrieval::{compare_with_exact_top_k, Claim};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -482,7 +482,7 @@ pub fn finish(
     trusted: &TrustedRoot,
     challenge: &Challenge,
     query: Option<&Query>,
-    claimed: Option<&[ClaimedHit]>,
+    claimed: Option<&Claim>,
     answers_jsonl: &str,
 ) -> Result<RecomputeReport, String> {
     verify_pack(pack, trusted).map_err(|e| e.join("\n"))?;
@@ -501,7 +501,9 @@ pub fn finish(
             errors.extend(result.err().unwrap_or_default());
             Some(matches)
         }
-        (Some(_), _, None) => return Err("the audit is for a search; give the claimed hits".into()),
+        (Some(_), _, None) => {
+            return Err("the audit is for a search; give the claimed result".into())
+        }
         (None, _, Some(_)) => return Err("the audit is not for a search".into()),
         _ => None,
     };

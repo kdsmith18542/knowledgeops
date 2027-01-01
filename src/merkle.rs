@@ -49,7 +49,7 @@ pub fn merkle_root(leaves: &[[u8; 32]]) -> [u8; 32] {
         .collect();
     while level.len() > 1 {
         let mut next = Vec::with_capacity(level.len() / 2);
-        for pair in level.chunks_exact(2) {
+        for pair in level.as_chunks::<2>().0 {
             next.push(hash_domain(NODE_DOMAIN, &[&pair[0], &pair[1]]));
         }
         level = next;
@@ -72,7 +72,7 @@ pub fn merkle_proof(leaves: &[[u8; 32]], index: usize) -> Option<Vec<[u8; 32]>> 
         let sibling = idx ^ 1;
         siblings.push(level[sibling]);
         let mut next = Vec::with_capacity(level.len() / 2);
-        for pair in level.chunks_exact(2) {
+        for pair in level.as_chunks::<2>().0 {
             next.push(hash_domain(NODE_DOMAIN, &[&pair[0], &pair[1]]));
         }
         level = next;
@@ -102,7 +102,7 @@ pub fn verify_merkle_proof(
     let mut cur = leaf;
     let mut idx = index;
     for sibling in siblings {
-        if idx % 2 == 0 {
+        if idx.is_multiple_of(2) {
             cur = hash_domain(NODE_DOMAIN, &[&cur, sibling]);
         } else {
             cur = hash_domain(NODE_DOMAIN, &[sibling, &cur]);

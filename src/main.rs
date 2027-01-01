@@ -4,17 +4,15 @@ use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
 use knowledgeops_pack::merkle::{hex, parse_hex};
 use knowledgeops_pack::pack::{
     build_pack, check_consistency, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
-    TrustedRoot,
+    TrustedRoot, UNSPECIFIED,
 };
 use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::recompute::{
     finish, fresh_seed, start, Challenge, Query, Search, SeedSource, Verdict,
 };
-use knowledgeops_pack::retrieval::{
-    exact_top_k_with_ties, output_hits, parse_claimed, verify_claimed_retrieval, ClaimedHit,
-    RANKING,
-};
+use knowledgeops_pack::retrieval::{verify_claimed_retrieval, Claim, RANKING};
 use knowledgeops_pack::signing::{is_encrypted_signing_key, PackSignature, PublicKey, SigningKey};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::io::Write;
@@ -44,6 +42,7 @@ fn usage() -> ! {
 For a signed pack, give --signature FILE --trust FILE in place of --root HEX, or as
 well as it. --trust is the publisher's public key, obtained from the publisher and
 not from the source of the pack or signature.
+A model hash given to build is 64 hexadecimal digits. --claimed takes the output of query.
 audit-start picks entries and writes their texts for DotProof.Embed; audit-finish
 compares the vectors it computed with the pack. audit and audit-retrieval check hashes only.
 --password-env names the environment variable that holds the private key's password."
@@ -51,29 +50,154 @@ compares the vectors it computed with the pack. audit and audit-retrieval check 
     std::process::exit(2);
 }
 
-fn arg(args: &[String], name: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == name)
-        .and_then(|i| args.get(i + 1).cloned())
-}
+/// A command's options, by name.
+struct Options(BTreeMap<String, String>);
 
-fn required(args: &[String], name: &str) -> String {
-    arg(args, name).unwrap_or_else(|| {
-        eprintln!("missing {name}");
-        usage();
-    })
-}
-
-/// An option that decides what is trusted or how a key is protected. It may
-/// appear once, and never without a value, so that a mistake cannot drop it.
-fn single_option(args: &[String], name: &str) -> Option<String> {
-    let count = args.iter().filter(|a| *a == name).count();
-    let value = arg(args, name);
-    if count > 1 || (count == 1 && value.is_none()) {
-        eprintln!("{name} must be given once, with a value");
-        usage();
+impl Options {
+    /// Refuse an option that is unknown, repeated or without a value, so that a
+    /// mistake is never ignored. `flags` take no value.
+    fn parse(args: &[String], names: &[&str], flags: &[&str]) -> Self {
+        let mut options = BTreeMap::new();
+        let mut args = args.iter();
+        while let Some(name) = args.next() {
+            let value = if flags.contains(&name.as_str()) {
+                Some(String::new())
+            } else if names.contains(&name.as_str()) {
+                args.next().cloned()
+            } else {
+                None
+            };
+            let repeated = options.contains_key(name);
+            match value {
+                Some(value) if !repeated => options.insert(name.clone(), value),
+                _ => {
+                    eprintln!("unknown, repeated or incomplete option: {name}");
+                    usage();
+                }
+            };
+        }
+        Self(options)
     }
-    value
+
+    fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    fn get(&self, name: &str) -> Option<String> {
+        self.0.get(name).cloned()
+    }
+
+    fn required(&self, name: &str) -> String {
+        self.get(name).unwrap_or_else(|| {
+            eprintln!("missing {name}");
+            usage();
+        })
+    }
+
+    /// A model hash as 64 lowercase hexadecimal digits. Either case is accepted.
+    fn model_hash(&self, name: &str) -> Result<String, String> {
+        match self.get(name) {
+            Some(text) if text != UNSPECIFIED => parse_hex(&text)
+                .map(|hash| hex(&hash))
+                .ok_or_else(|| format!("{name} must be 64 hexadecimal digits")),
+            _ => Ok(UNSPECIFIED.into()),
+        }
+    }
+}
+
+/// The options of `command`: those with a value, then flags.
+fn options_of(command: &str) -> (&'static [&'static str], &'static [&'static str]) {
+    let names: &[&str] = match command {
+        "build" => &[
+            "--entries",
+            "--out",
+            "--model-name",
+            "--weights-sha256",
+            "--config-sha256",
+            "--tokenizer-sha256",
+            "--arithmetic",
+            "--activation-bits",
+            "--dimension",
+            "--chunking",
+        ],
+        "root" => &["--pack"],
+        "keygen" => return (&["--out", "--password-env"], &["--unencrypted"]),
+        "sign" => &["--pack", "--key", "--out", "--password-env", "--root"],
+        "verify" => &["--pack", "--root", "--signature", "--trust"],
+        "query" | "margin" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--query",
+            "--k",
+        ],
+        "verify-retrieval" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--query",
+            "--k",
+            "--claimed",
+        ],
+        "audit" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--samples",
+            "--seed",
+        ],
+        "audit-start" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--samples",
+            "--out",
+            "--query",
+            "--k",
+            "--boundary",
+            "--seed",
+        ],
+        "audit-finish" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--challenge",
+            "--vectors",
+            "--query",
+            "--claimed",
+        ],
+        "import-dotproof" => &["--vectors", "--texts", "--out"],
+        "audit-retrieval" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--query",
+            "--k",
+            "--claimed",
+            "--samples",
+            "--seed",
+        ],
+        "bounds" => &["--entries", "--corrupted", "--samples", "--confidence"],
+        "audit-plan" => &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--query",
+            "--k",
+            "--boundary",
+            "--samples",
+            "--seed",
+        ],
+        _ => usage(),
+    };
+    (names, &[])
 }
 
 fn parse_root(text: &str) -> Result<TrustedRoot, String> {
@@ -90,10 +214,10 @@ struct Trust {
 /// Something from outside the pack is always required: a pack that only agrees
 /// with its own hashes may have been rebuilt by anyone. A root and a signature
 /// given together must name the same pack.
-fn trust(args: &[String]) -> Result<Trust, String> {
-    let root = single_option(args, "--root");
-    let signature = single_option(args, "--signature");
-    let key = single_option(args, "--trust");
+fn trust(args: &Options) -> Result<Trust, String> {
+    let root = args.get("--root");
+    let signature = args.get("--signature");
+    let key = args.get("--trust");
     let root = root.as_deref().map(parse_root).transpose()?;
     let (signature, key) = match (signature, key, root) {
         (Some(signature), Some(key), _) => (signature, key),
@@ -125,7 +249,7 @@ fn trust(args: &[String]) -> Result<Trust, String> {
     })
 }
 
-fn trusted_root(args: &[String]) -> Result<TrustedRoot, String> {
+fn trusted_root(args: &Options) -> Result<TrustedRoot, String> {
     trust(args).map(|t| t.root)
 }
 
@@ -155,8 +279,8 @@ fn write_new(path: &Path, bytes: &[u8], private: bool) -> Result<(), String> {
 
 /// The password in the environment variable that `--password-env` names.
 /// Naming a variable that is unset or empty is an error.
-fn password(args: &[String]) -> Result<Option<Zeroizing<String>>, String> {
-    let Some(name) = single_option(args, "--password-env") else {
+fn password(args: &Options) -> Result<Option<Zeroizing<String>>, String> {
+    let Some(name) = args.get("--password-env") else {
         return Ok(None);
     };
     let value = env::var_os(&name).ok_or_else(|| format!("--password-env: {name} is not set"))?;
@@ -170,10 +294,10 @@ fn password(args: &[String]) -> Result<Option<Zeroizing<String>>, String> {
     Ok(Some(value))
 }
 
-fn keygen(args: &[String]) -> Result<(), String> {
-    let dir = PathBuf::from(required(args, "--out"));
+fn keygen(args: &Options) -> Result<(), String> {
+    let dir = PathBuf::from(args.required("--out"));
     let password = password(args)?;
-    if password.is_some() == args.iter().any(|a| a == "--unencrypted") {
+    if password.is_some() == args.has("--unencrypted") {
         eprintln!("keygen needs either --password-env or --unencrypted");
         usage();
     }
@@ -216,11 +340,11 @@ fn read_signing_key(
     }
 }
 
-fn sign(args: &[String]) -> Result<(), String> {
-    let pack = load_pack(&PathBuf::from(required(args, "--pack")))?;
-    let key_path = PathBuf::from(required(args, "--key"));
-    let out = PathBuf::from(required(args, "--out"));
-    match single_option(args, "--root") {
+fn sign(args: &Options) -> Result<(), String> {
+    let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
+    let key_path = PathBuf::from(args.required("--key"));
+    let out = PathBuf::from(args.required("--out"));
+    match args.get("--root") {
         Some(root) => verify_pack(&pack, &parse_root(&root)?),
         None => check_consistency(&pack),
     }
@@ -266,48 +390,20 @@ fn read_query(path: &Path) -> Result<Query, String> {
     Ok(Query { vector, text })
 }
 
-/// Refuse arguments that are misspelled, repeated or without a value, so that no
-/// part of an audit is dropped by mistake.
-fn known_options(args: &[String], names: &[&str]) {
-    let mut seen = Vec::new();
-    for pair in args[2..].chunks(2) {
-        let name = pair[0].as_str();
-        if !names.contains(&name) || seen.contains(&name) || pair.len() != 2 {
-            eprintln!("unknown, repeated or incomplete option: {name}");
-            usage();
-        }
-        seen.push(name);
-    }
-}
-
 fn number(name: &str, value: &str) -> Result<usize, String> {
     value.parse().map_err(|e| format!("{name}: {e}"))
 }
 
-fn audit_start(args: &[String]) -> Result<(), String> {
-    known_options(
-        args,
-        &[
-            "--pack",
-            "--root",
-            "--signature",
-            "--trust",
-            "--samples",
-            "--out",
-            "--query",
-            "--k",
-            "--boundary",
-            "--seed",
-        ],
-    );
+fn audit_start(args: &Options) -> Result<(), String> {
     let trusted = trusted_root(args)?;
-    let pack = load_pack(Path::new(&required(args, "--pack")))?;
-    let samples = number("--samples", &required(args, "--samples"))?;
-    let dir = PathBuf::from(required(args, "--out"));
-    let query = arg(args, "--query")
+    let pack = load_pack(Path::new(&args.required("--pack")))?;
+    let samples = number("--samples", &args.required("--samples"))?;
+    let dir = PathBuf::from(args.required("--out"));
+    let query = args
+        .get("--query")
         .map(|path| read_query(Path::new(&path)))
         .transpose()?;
-    let search = match (&query, arg(args, "--k"), arg(args, "--boundary")) {
+    let search = match (&query, args.get("--k"), args.get("--boundary")) {
         (Some(query), Some(k), boundary) => Some(Search {
             query,
             k: number("--k", &k)?,
@@ -319,7 +415,7 @@ fn audit_start(args: &[String]) -> Result<(), String> {
             usage();
         }
     };
-    let (seed, source) = match arg(args, "--seed") {
+    let (seed, source) = match args.get("--seed") {
         Some(seed) => (
             parse_hex(&seed).ok_or("--seed must be 64 hexadecimal digits")?,
             SeedSource::Supplied,
@@ -354,38 +450,27 @@ fn audit_start(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn audit_finish(args: &[String]) -> Result<(), String> {
-    known_options(
-        args,
-        &[
-            "--pack",
-            "--root",
-            "--signature",
-            "--trust",
-            "--challenge",
-            "--vectors",
-            "--query",
-            "--claimed",
-        ],
-    );
+fn audit_finish(args: &Options) -> Result<(), String> {
     let trusted = trusted_root(args)?;
-    let pack = load_pack(Path::new(&required(args, "--pack")))?;
-    let challenge = Challenge::from_json(&read_file(Path::new(&required(args, "--challenge")))?)?;
-    let vectors = PathBuf::from(required(args, "--vectors"));
+    let pack = load_pack(Path::new(&args.required("--pack")))?;
+    let challenge = Challenge::from_json(&read_file(Path::new(&args.required("--challenge")))?)?;
+    let vectors = PathBuf::from(args.required("--vectors"));
     let vectors =
         fs::read_to_string(&vectors).map_err(|e| format!("read {}: {e}", vectors.display()))?;
-    let query = arg(args, "--query")
+    let query = args
+        .get("--query")
         .map(|path| read_query(Path::new(&path)))
         .transpose()?;
-    let claimed = arg(args, "--claimed")
-        .map(|path| read_claimed(&PathBuf::from(path)))
+    let claimed = args
+        .get("--claimed")
+        .map(|path| read_claim(Path::new(&path)))
         .transpose()?;
     let report = finish(
         &pack,
         &trusted,
         &challenge,
         query.as_ref(),
-        claimed.as_deref(),
+        claimed.as_ref(),
         &vectors,
     )?;
     println!("{}", serde_json::to_string_pretty(&report).unwrap());
@@ -396,37 +481,41 @@ fn audit_finish(args: &[String]) -> Result<(), String> {
     }
 }
 
-fn read_claimed(path: &PathBuf) -> Result<Vec<ClaimedHit>, String> {
-    let bytes = fs::read(path).map_err(|e| format!("read claimed: {e}"))?;
-    let value = serde_json::from_slice(&bytes).map_err(|e| format!("parse claimed: {e}"))?;
-    parse_claimed(&value)
+fn read_claim(path: &Path) -> Result<Claim, String> {
+    Claim::from_json(&read_file(path)?)
 }
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
+    let mut words = env::args().skip(1);
+    let Some(command) = words.next() else {
         usage();
-    }
-    let result: Result<(), String> = match args[1].as_str() {
+    };
+    let words: Vec<String> = words.collect();
+    let (names, flags) = options_of(&command);
+    let args = Options::parse(&words, names, flags);
+    let result: Result<(), String> = match command.as_str() {
         "build" => (|| {
-            let entries_path = PathBuf::from(required(&args, "--entries"));
-            let out = PathBuf::from(required(&args, "--out"));
+            let entries_path = PathBuf::from(args.required("--entries"));
+            let out = PathBuf::from(args.required("--out"));
             let entries = read_entries(&entries_path)?;
-            let dimension = arg(&args, "--dimension")
+            let dimension = args
+                .get("--dimension")
                 .map(|s| s.parse::<usize>().map_err(|e| format!("--dimension: {e}")))
                 .transpose()?
                 .or_else(|| entries.first().map(|e| e.vector.len()))
                 .unwrap_or(0);
             let model = ModelBinding {
-                name: arg(&args, "--model-name").unwrap_or_else(|| "unspecified".into()),
-                weights_sha256: arg(&args, "--weights-sha256")
+                name: args
+                    .get("--model-name")
                     .unwrap_or_else(|| "unspecified".into()),
-                config_sha256: arg(&args, "--config-sha256")
+                weights_sha256: args.model_hash("--weights-sha256")?,
+                config_sha256: args.model_hash("--config-sha256")?,
+                tokenizer_sha256: args.model_hash("--tokenizer-sha256")?,
+                arithmetic: args
+                    .get("--arithmetic")
                     .unwrap_or_else(|| "unspecified".into()),
-                tokenizer_sha256: arg(&args, "--tokenizer-sha256")
-                    .unwrap_or_else(|| "unspecified".into()),
-                arithmetic: arg(&args, "--arithmetic").unwrap_or_else(|| "unspecified".into()),
-                activation_bits: arg(&args, "--activation-bits")
+                activation_bits: args
+                    .get("--activation-bits")
                     .map(|s| {
                         s.parse::<u16>()
                             .map_err(|e| format!("--activation-bits: {e}"))
@@ -435,7 +524,9 @@ fn main() {
                     .unwrap_or(16),
                 dimension,
             };
-            let chunking = arg(&args, "--chunking").unwrap_or_else(|| "unspecified".into());
+            let chunking = args
+                .get("--chunking")
+                .unwrap_or_else(|| "unspecified".into());
             let pack = build_pack(model, chunking, entries)?;
             save_pack(&pack, &out)?;
             println!(
@@ -447,7 +538,7 @@ fn main() {
             Ok(())
         })(),
         "root" => (|| {
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
             check_consistency(&pack).map_err(|e| e.join("\n"))?;
             println!("{}", hex(&pack.header().pack_root()));
             eprintln!(
@@ -462,7 +553,7 @@ fn main() {
                 root: trusted,
                 signer,
             } = trust(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
             match verify_pack(&pack, &trusted) {
                 Ok(()) => {
                     println!(
@@ -480,29 +571,26 @@ fn main() {
         })(),
         "query" => (|| {
             let trusted = trusted_root(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
             verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
-            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
-            let k = required(&args, "--k")
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let (hits, ties) = exact_top_k_with_ties(&pack, &query, k)?;
-            let out = serde_json::json!({
-                "ranking": RANKING,
-                "hits": output_hits(&hits),
-                "ties_beyond_k": ties,
-            });
+            let out = Claim::exact(&pack, &query, k)?;
             println!("{}", serde_json::to_string_pretty(&out).unwrap());
             Ok(())
         })(),
         "verify-retrieval" => (|| {
             let trusted = trusted_root(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
-            let k = required(&args, "--k")
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let claimed = read_claimed(&PathBuf::from(required(&args, "--claimed")))?;
+            let claimed = read_claim(Path::new(&args.required("--claimed")))?;
             match verify_claimed_retrieval(&pack, &trusted, &query, k, &claimed) {
                 Ok(()) => {
                     println!("ok: claimed retrieval matches exact top-{k} ({RANKING})");
@@ -513,11 +601,13 @@ fn main() {
         })(),
         "audit" => (|| {
             let trusted = trusted_root(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            let samples = required(&args, "--samples")
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
+            let samples = args
+                .required("--samples")
                 .parse::<usize>()
                 .map_err(|e| format!("--samples: {e}"))?;
-            let seed = arg(&args, "--seed")
+            let seed = args
+                .get("--seed")
                 .unwrap_or_else(|| "1".into())
                 .parse::<u64>()
                 .map_err(|e| format!("--seed: {e}"))?;
@@ -532,9 +622,9 @@ fn main() {
         "audit-start" => audit_start(&args),
         "audit-finish" => audit_finish(&args),
         "import-dotproof" => (|| {
-            let vectors_path = PathBuf::from(required(&args, "--vectors"));
-            let texts_path = PathBuf::from(required(&args, "--texts"));
-            let out = PathBuf::from(required(&args, "--out"));
+            let vectors_path = PathBuf::from(args.required("--vectors"));
+            let texts_path = PathBuf::from(args.required("--texts"));
+            let out = PathBuf::from(args.required("--out"));
             let vectors = fs::read_to_string(&vectors_path)
                 .map_err(|e| format!("read {}: {e}", vectors_path.display()))?;
             let texts = read_texts_jsonl(&texts_path)?;
@@ -550,16 +640,19 @@ fn main() {
         })(),
         "audit-retrieval" => (|| {
             let trusted = trusted_root(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
-            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
-            let k = required(&args, "--k")
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let claimed = read_claimed(&PathBuf::from(required(&args, "--claimed")))?;
-            let samples = required(&args, "--samples")
+            let claimed = read_claim(Path::new(&args.required("--claimed")))?;
+            let samples = args
+                .required("--samples")
                 .parse::<usize>()
                 .map_err(|e| format!("--samples: {e}"))?;
-            let seed = arg(&args, "--seed")
+            let seed = args
+                .get("--seed")
                 .unwrap_or_else(|| "1".into())
                 .parse::<u64>()
                 .map_err(|e| format!("--seed: {e}"))?;
@@ -572,16 +665,20 @@ fn main() {
             }
         })(),
         "bounds" => (|| {
-            let entries = required(&args, "--entries")
+            let entries = args
+                .required("--entries")
                 .parse::<usize>()
                 .map_err(|e| format!("--entries: {e}"))?;
-            let corrupted = required(&args, "--corrupted")
+            let corrupted = args
+                .required("--corrupted")
                 .parse::<usize>()
                 .map_err(|e| format!("--corrupted: {e}"))?;
-            let samples = arg(&args, "--samples")
+            let samples = args
+                .get("--samples")
                 .map(|s| s.parse::<usize>().map_err(|e| format!("--samples: {e}")))
                 .transpose()?;
-            let confidence = arg(&args, "--confidence")
+            let confidence = args
+                .get("--confidence")
                 .map(|s| s.parse::<f64>().map_err(|e| format!("--confidence: {e}")))
                 .transpose()?
                 .unwrap_or(0.95);
@@ -602,10 +699,11 @@ fn main() {
         })(),
         "margin" => (|| {
             let trusted = trusted_root(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
             verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
-            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
-            let k = required(&args, "--k")
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
             let out = retrieval_margin(&pack, &query, k)?;
@@ -614,21 +712,25 @@ fn main() {
         })(),
         "audit-plan" => (|| {
             let trusted = trusted_root(&args)?;
-            let pack = load_pack(&PathBuf::from(required(&args, "--pack")))?;
+            let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
             verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
-            let query = parse_query(&PathBuf::from(required(&args, "--query")))?;
-            let k = required(&args, "--k")
+            let query = parse_query(&PathBuf::from(args.required("--query")))?;
+            let k = args
+                .required("--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let boundary = arg(&args, "--boundary")
+            let boundary = args
+                .get("--boundary")
                 .map(|s| s.parse::<usize>().map_err(|e| format!("--boundary: {e}")))
                 .transpose()?
                 .unwrap_or(2);
-            let samples = arg(&args, "--samples")
+            let samples = args
+                .get("--samples")
                 .map(|s| s.parse::<usize>().map_err(|e| format!("--samples: {e}")))
                 .transpose()?
                 .unwrap_or(0);
-            let seed = arg(&args, "--seed")
+            let seed = args
+                .get("--seed")
                 .unwrap_or_else(|| "1".into())
                 .parse::<u64>()
                 .map_err(|e| format!("--seed: {e}"))?;

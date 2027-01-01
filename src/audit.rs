@@ -1,5 +1,5 @@
 use crate::pack::{leaf_proof, verify_leaf_proof, verify_pack, Pack, TrustedRoot};
-use crate::retrieval::{compare_with_exact_top_k, ClaimedHit, RANKING};
+use crate::retrieval::{compare_with_exact_top_k, Claim, RANKING};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -123,15 +123,15 @@ pub fn audit_leaf_sample(
     })
 }
 
-/// Query-time audit: verify the pack against the trusted root, every returned id
-/// and score against exact top-k, and inclusion proofs for the returned entries,
+/// Query-time audit: verify the pack against the trusted root, the claim against
+/// the exact result, and inclusion proofs for the returned entries,
 /// then add leaf samples.
 pub fn audit_retrieval(
     pack: &Pack,
     trusted: &TrustedRoot,
     query: &[i32],
     k: usize,
-    claimed: &[ClaimedHit],
+    claim: &Claim,
     samples: usize,
     seed: u64,
 ) -> Result<RetrievalAuditReport, String> {
@@ -143,7 +143,7 @@ pub fn audit_retrieval(
             false
         }
     };
-    let claimed_matches_exact_top_k = match compare_with_exact_top_k(pack, query, k, claimed) {
+    let claimed_matches_exact_top_k = match compare_with_exact_top_k(pack, query, k, claim) {
         Ok(()) => true,
         Err(e) => {
             errors.extend(e);
@@ -151,7 +151,7 @@ pub fn audit_retrieval(
         }
     };
     let mut returned_proofs_ok = true;
-    for hit in claimed {
+    for hit in &claim.hits {
         match prove_and_verify(pack, trusted, &hit.id) {
             Ok(()) => {}
             Err(e) => {

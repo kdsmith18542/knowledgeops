@@ -7,7 +7,7 @@ use knowledgeops_pack::pack::{
 };
 use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::retrieval::{
-    exact_dot, exact_top_k_with_ties, verify_claimed_retrieval, ClaimedHit, RANKING,
+    exact_dot, exact_top_k_with_ties, verify_claimed_retrieval, Claim, RANKING,
 };
 
 /// Published root of `examples/quiltmesh-pack.json`.
@@ -16,9 +16,9 @@ const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e8
 fn model(dim: usize) -> ModelBinding {
     ModelBinding {
         name: "test-model".into(),
-        weights_sha256: "model-hash".into(),
-        config_sha256: "config-hash".into(),
-        tokenizer_sha256: "tokenizer-hash".into(),
+        weights_sha256: "11".repeat(32),
+        config_sha256: "22".repeat(32),
+        tokenizer_sha256: "33".repeat(32),
         arithmetic: "test-arith".into(),
         activation_bits: 16,
         dimension: dim,
@@ -104,17 +104,10 @@ fn exact_dot_and_ranking_are_exact_with_tie_break() {
 fn claimed_retrieval_catches_hijack_and_accepts_truth() {
     let pack = sample_pack();
     let query = [10, 0, 0];
-    let (hits, _) = exact_top_k_with_ties(&pack, &query, 2).unwrap();
-    let ok = hits
-        .iter()
-        .map(|h| ClaimedHit {
-            id: h.id.clone(),
-            score: Some(h.score),
-        })
-        .collect::<Vec<_>>();
+    let ok = Claim::exact(&pack, &query, 2).unwrap();
     assert!(verify_claimed_retrieval(&pack, &published_root(&pack), &query, 2, &ok).is_ok());
     let mut bad = ok.clone();
-    bad.swap(0, 1);
+    bad.hits.swap(0, 1);
     assert!(verify_claimed_retrieval(&pack, &published_root(&pack), &query, 2, &bad).is_err());
 }
 
@@ -167,20 +160,13 @@ fn dotproof_import_decodes_little_endian_int32_and_joins_texts() {
 fn retrieval_audit_checks_returned_proofs_and_exact_ranking() {
     let pack = sample_pack();
     let query = [10, 0, 0];
-    let (hits, _) = exact_top_k_with_ties(&pack, &query, 2).unwrap();
-    let good = hits
-        .iter()
-        .map(|h| ClaimedHit {
-            id: h.id.clone(),
-            score: Some(h.score),
-        })
-        .collect::<Vec<_>>();
+    let good = Claim::exact(&pack, &query, 2).unwrap();
     let report = audit_retrieval(&pack, &published_root(&pack), &query, 2, &good, 3, 9).unwrap();
     assert!(report.claimed_matches_exact_top_k);
     assert!(report.returned_proofs_ok);
     assert!(report.all_proofs_ok);
     let mut bad = good.clone();
-    bad[0].id = "b".into();
+    bad.hits[0].id = "b".into();
     let report = audit_retrieval(&pack, &published_root(&pack), &query, 2, &bad, 3, 9).unwrap();
     assert!(!report.claimed_matches_exact_top_k);
     assert!(!report.all_proofs_ok);
@@ -194,10 +180,7 @@ fn real_dotproof_pack_fixture_verifies_and_audits() {
     assert_eq!(pack.model.name, "Qwen3-Embedding-0.6B");
     let query: Vec<i32> =
         serde_json::from_str(include_str!("../examples/quiltmesh-query.json")).unwrap();
-    let claimed_value: serde_json::Value =
-        serde_json::from_str(include_str!("../examples/quiltmesh-claimed.json")).unwrap();
-    let claimed: Vec<ClaimedHit> =
-        serde_json::from_value(claimed_value.get("hits").unwrap().clone()).unwrap();
+    let claimed = Claim::from_json(include_bytes!("../examples/quiltmesh-claimed.json")).unwrap();
     let report = audit_retrieval(&pack, &root, &query, 3, &claimed, 3, 11).unwrap();
     assert!(report.pack_valid);
     assert!(report.claimed_matches_exact_top_k);
@@ -237,15 +220,6 @@ fn margin_and_audit_plan_expose_boundary_risk() {
     assert_eq!(all.margin_at_least, None);
 }
 
-fn claims(hits: &[knowledgeops_pack::retrieval::ScoredEntry]) -> Vec<ClaimedHit> {
-    hits.iter()
-        .map(|h| ClaimedHit {
-            id: h.id.clone(),
-            score: Some(h.score),
-        })
-        .collect()
-}
-
 fn rebuild(pack: &Pack, edit: impl Fn(&mut RawEntry)) -> Pack {
     let raw = pack
         .entries
@@ -280,7 +254,7 @@ fn rebuilt_forgery_is_refused_by_trusted_root() {
     assert!(check_consistency(&forged).is_ok());
     let (hits, _) = exact_top_k_with_ties(&forged, &query, 3).unwrap();
     assert_eq!(hits[0].id, "qm-shared-1");
-    let claimed = claims(&hits);
+    let claimed = Claim::exact(&forged, &query, 3).unwrap();
 
     let errors = verify_pack(&forged, &root).unwrap_err();
     assert_eq!(errors.len(), 1);
