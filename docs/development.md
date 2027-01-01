@@ -15,7 +15,7 @@
 
 ## Build and test
 
-Requires Rust 1.85+ (developed with Rust 1.100).
+Requires Rust 1.88+ (developed with Rust 1.100).
 
 ```sh
 cargo fmt --check
