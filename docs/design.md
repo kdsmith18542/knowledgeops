@@ -72,10 +72,10 @@ Implemented:
 
 Not yet implemented:
 
-- targeted-hijack / margin-aware audit allocation theorem and policy;
+- targeted-hijack detection bound and margin-aware audit allocation theorem
+  and policy;
 - compact exact top-k certificate with authenticated bounds (check
   authenticated-NN prior art before claiming novelty);
-- targeted-hijack detection bound and margin-aware audit allocation;
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
 - WebAssembly/MCP packaging.
