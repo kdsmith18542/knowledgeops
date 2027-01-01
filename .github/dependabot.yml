@@ -1,7 +1,16 @@
-# Keeps GitHub Actions pinned to full commit SHAs current. Dependabot groups
-# weekly updates into one pull request.
+# Keeps Cargo dependencies and pinned GitHub Actions current.
 version: 2
 updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "deps"
   - package-ecosystem: github-actions
     directory: /
     schedule:

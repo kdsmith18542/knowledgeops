@@ -1,0 +1,4 @@
+{"id":"a","source":"docs/a.md","text":"alpha","vector":[2,0,0]}
+{"id":"b","source":"docs/b.md","text":"beta","vector":[1,0,0]}
+{"id":"c","source":"docs/c.md","text":"gamma","vector":[2,1,0]}
+{"id":"d","source":"docs/d.md","text":"delta","vector":[2,-1,0]}
