@@ -1,0 +1,30 @@
+1|status|Is there a real GPU execution provider for Shared mode pipeline stages yet?|real GPU execution-provider support (non-CPU provider requests are rejected fail closed)|No, non-CPU provider requests are rejected.
+2|fact|May the spacing of output frames in the Shared steady stream depend on the content?|Any frame sent off the beat, or a beat that waits for the executor.|No, a frame off the beat counts as a failure.
+3|how_to|What does each donor host need to run the cross-host embedding spot check?|Both donor hosts need the embedding GGUF at `--donor-model` and a `llama-server` at the donor path.|The embedding GGUF at --donor-model and a llama-server.
+4|fact|How large may the per-model kit be that a Shared mode requester downloads?|per-model kit of at most 1 GB (tokenizer, embedding, output head; 06 #57)|At most 1 GB.
+5|status|Has the cross-host garbage-injection run for shared embeddings been done?|cross-host garbage-injection run is open|No, it is open.
+6|fact|What share of steps do auditors re-run for an established donor?|auditors re-run assigned steps/leases (2% of steps, 100% of a new donor's first 20 leases)|2% of steps.
+7|status|Does the alpha update itself automatically?|No automatic updates. Install the next version by hand.|No, install the next version by hand.
+8|fact|What is the top-k width used for Shared logprobs?|(`sharedLogprobsTopK`, 8)|8
+9|fact|What is the default time between output frames in whole-model generation?|(default 50 ms, absolute schedule)|50 ms
+10|fact|How fast does the sidecar exit after the daemon is killed with kill -9?|sidecar exited in **13–14 ms**|In 13 to 14 ms.
+11|status|Was DirectML faster than the CPU for the small Qwen3 model?|DirectML was slower than CPU on this small model/GPU|No, slower.
+12|fact|What must happen when a donor emits output for an expired lease?|MUST close the session with a content-free error and not count receipts|The session closes with a content-free error and receipts don't count.
+13|how_to|How do I run only the malicious and web checks of the Phase 2 gate harness?|python3 infra/p2/p2_gates.py --only 'malicious\|web'|p2_gates.py --only 'malicious\|web'
+14|fact|What minimum cosine did the prefill KV cache reach against the S9 reference in P3c?|min cosine **0.999133**|0.999133
+15|fact|Which API endpoint serves Shared embeddings?|`POST /api/shared/embeddings`|POST /api/shared/embeddings
+16|how_to|Which command builds the reference tool for the embedding eval?|go build -o /tmp/qm-onnx-llama-ref ./cmd/qm-onnx-llama-ref|go build ./cmd/qm-onnx-llama-ref
+17|fact|How long did the DirectML stage calibration test run?|**15.43 s**|15.43 s
+18|status|Are old requesters compatible with the steady stream protocol?|No backward compatibility, as in the earlier design|No.
+19|status|Can the daemon and app request a slice chain?|The daemon and app cannot yet request a chain.|Not yet.
+20|status|Where do model downloads come from in the alpha?|Downloads come from the project mirror, with the original host as a fallback|The project mirror, with the original host as a fallback.
+21|status|Is the repository private, so that CI minutes cost money?|the repo is private, so CI comes out of GitHub Free's $12 a month|Yes, it is private.
+22|fact|Which error codes can a Shared inference message return for a full donor?|codes include `busy`, `cap`|busy and cap, among others.
+23|status|Are tokens streamed to the end user in Shared mode?|The requester still returns the whole reply; it simply receives it progressively.|No, the requester returns the whole reply.
+24|fact|Does the P5 cross-host harness need to log in to the relay host?|P5 does not log in to it|No.
+25|fact|How is a frame's send time scheduled in the steady stream?|Frame *i*'s scheduled time is `t_input + i × cadence`, absolute.|t_input + i × cadence, absolute.
+26|how_to|How many layers per stage does the P3c stateful export use?|--out /tmp/qwen3-onnx-stateful --layers-per-stage 4|4
+27|fact|Which DirectML runtime version had to be placed beside the helper on Windows 10?|matching Microsoft.AI.DirectML 1.15.4 `DirectML.dll`|1.15.4
+28|fact|Can the done frame be filler?|may be filler (`real` 0, empty step range)|Yes.
+29|fact|When may optional paid features follow?|Optional paid features may follow once v1 has users.|Once v1 has users.
+30|status|Who runs whole-model Shared routes?|whole-model Shared routes run only on certified maintainer nodes|Only certified maintainer nodes.

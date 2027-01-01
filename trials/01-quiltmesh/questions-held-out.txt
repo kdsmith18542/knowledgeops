@@ -1,0 +1,140 @@
+1|fact|Does Quiltmesh contact the tracker or seed anything while in Local inference?|run no donation or Shared mode work: no seeding, no peer serve/cache|No seeding, no peer serving and no tracker announce.
+2|fact|Which maximum logprob delta does the stage calibration allow for prompts longer than 128 tokens?|documented 0.20 max logprob delta limit for prompts longer than 128 tokens|0.20
+3|fact|When is the HTTPS mirror used?|The mirror is the last-resort HTTPS source when peers and the upstream host can't serve a file|As a last resort, when peers and the upstream host can't serve a file.
+4|fact|How many patches does Skippy carry on top of llama.cpp?|289 patches on a pinned commit|289
+5|status|Was TensorRT measured in the Linux CUDA calibration?|TensorRT was not measured|No.
+6|fact|Which kernel features confine the stage helper on Linux?|read-only filesystem allowlist (Landlock) plus a syscall filter (seccomp)|Landlock and seccomp.
+7|fact|Roughly how fast would GLM-4.7-Flash run on 4 nearby hops?|GLM-4.7-Flash on 4 nearby hops of about 15 ms is roughly 10 tokens/s|About 10 tokens/s.
+8|fact|Which approach was chosen for slice downloads?|**A. Sparse file** (chosen)|A sparse file with only the header and the needed tiles.
+9|fact|Which graphics card does the Windows 10 test PC have?|NVIDIA GeForce GTX 1050 Ti 4 GB (not used in this run)|GTX 1050 Ti 4 GB.
+10|fact|What is the most frames one Shared output takes?|one output takes at most 128 frames|128
+11|fact|How much activation data per generated token does an 8B model send between workers?|16.8 KB; 17–20 KB with speculation|16.8 KB
+12|fact|Does the return link in a Skippy chain stay open across requests?|opens a new connection for each request|No, it opens a new connection for each request.
+13|status|Which slice runtime does the T1 evaluation recommend?|Adopt Skippy's runtime and stage worker as the T1 candidate|Skippy's runtime and stage worker.
+14|status|Can people donate from Windows or macOS in the first version of Shared mode assignment?|Donating from Windows or macOS: the chain worker is Linux only.|No, the chain worker is Linux only.
+15|how_to|Which flag groups expert tensors when tiling an MoE file?|pass `-experts-group-size N` for MoE files|-experts-group-size N
+16|fact|How many new donor records does the tracker accept from one address?|(a burst of 16, then one a minute)|A burst of 16, then one a minute.
+17|fact|How long did the 512-slot relay decode take end to end?|**15.360 s** end-to-end|15.360 s
+18|fact|How much of their bandwidth do donors give at most?|at most 10% of their bandwidth|At most 10%.
+19|fact|How many model requests may one bucket submit per day?|20 open submissions/bucket/UTC day|20
+20|fact|What is the median gap between output frames in the steady-stream run?|median gap 50.0–50.1 ms|50.0 to 50.1 ms
+21|status|Was Metal inference tested inside the macOS sandbox profile?|not testable on the runners|No, it can't be tested on the runners.
+22|fact|What happened to a running slice helper when the VRAM cap was lowered?|lowering the VRAM cap killed a running slice helper|It was killed.
+23|fact|Under which licence is Quiltmesh released?|GNU Affero General Public License v3.0 or later|AGPL-3.0-or-later
+24|fact|Does a tombstone delete the user's local copy of a model?|it does not delete the user's local copy|No.
+25|fact|Which glibc version does the Skippy binary need?|The Skippy binary needs glibc 2.38.|2.38
+26|status|Which steps of Shared mode assignment are built?|Steps 1 and 2 are built; the daemon side is off unless `-shared-inference` and `-shared-relay` are given. Steps 3 to 5 are not.|Steps 1 and 2; steps 3 to 5 are not.
+27|fact|How many output frames did 48 tokens give in run 5?|48 tokens (bucket 64) give 8 frames|8
+28|fact|After how long without progress does the downloader drop a peer?|no progress for 5 s drops the peer|5 s
+29|fact|How many of the hostile GGUF files did llama.cpp's loader reject?|37 of 37 rejected by llama.cpp's loader|All 37.
+30|fact|Which relays does the project run?|`https://relay1.quiltmesh.com` and `https://relay2.quiltmesh.com`|relay1 and relay2.
+31|fact|How will donor experience be measured?|no noticeable frame-time change in a game started mid-pass|No noticeable frame-time change in a game started mid-pass.
+32|fact|What share of the link did the N2 DSL profile reach?|3 Mbit/s, 40 ms \| 2.8 \| **94%**|94%
+33|how_to|Which tool adds a model to the mirror and checks its SHA-256?|`qm-mirror-sync` verifies the SHA-256 against upstream|qm-mirror-sync
+34|fact|Which ONNX Runtime version did the confined Linux stage test use?|real ONNX Runtime 1.23 stage through `stageexec`|1.23
+35|status|Is cross-vendor GPU validation of the resource governor done?|real-device/cross-vendor GPU validation and manual cross-OS native-dialog validation remain pending|No, it is pending.
+36|fact|Do failed or cancelled inference steps earn credit?|failed/cancelled steps do not earn|No.
+37|status|Is there a tighter helper-only sandbox for the stage helper on Windows and macOS?|a separate tighter helper-only wrapper on those platforms remains open|No, it remains open.
+38|fact|Does using Shared mode require contributing resources?|request-only use requires no contribution|No.
+39|fact|How much do our top-15 tokens overlap with llama.cpp's in S9?|5/15 (33%)|5 of 15.
+40|fact|Which capabilities does the Windows stage AppContainer get?|launched with **zero capabilities**|None.
+41|fact|Which model was used for the S9 single-token comparison?|One prompt, one token, one model (Qwen3 0.6B Q8_0).|Qwen3 0.6B Q8_0.
+42|fact|How much runtime overhead per helper is assumed on CUDA?|**400 MiB on CUDA**|400 MiB
+43|fact|How many new-donor window audits did P3g count?|The 180 new-donor window audits are a one-time cost per donor (20 leases)|180
+44|fact|Which size ceiling is recommended for the requester kit?|adopt the kit with a size ceiling (1 GB)|1 GB
+45|fact|How large are the P3b stage slices?|stage slices are 240–620 MB|240 to 620 MB.
+46|fact|Which two signatures must a manifest envelope carry?|one `ed25519:` and one `mldsa65:`|Ed25519 and ML-DSA-65.
+47|fact|How often does the governor's monitor sample nvidia-smi?|the monitor samples `nvidia-smi` every 200 ms|Every 200 ms.
+48|fact|What proxy overhead may the daemon add per token in spike S6?|proxy overhead <2 ms per token|Less than 2 ms.
+49|fact|How does a donor compute its peak memory before accepting a job?|`weights + KV(batch,context,dtype) + activations(peak) + runtime overhead`|Weights plus KV plus activations plus runtime overhead.
+50|fact|What happens to a tombstoned manifest in the signed catalogue?|tombstoned manifest is omitted from the catalogue and is not seeded|It is left out and not seeded.
+51|fact|How long did one stage hop take in the ONNX lab pipelines?|Lab pipelines measured about 0.96 s per stage hop|About 0.96 s.
+52|how_to|Which URL path serves a file from the mirror?|`GET`/`HEAD /m/<sha256>` serves the file|/m/<sha256>
+53|fact|Which output batch size did the donor use in the first P5 runs?|batches of 8 tokens (`max_batch_output_tokens`)|8 tokens.
+55|status|Can a Skippy stage report activation digests?|Still to confirm: whether a stage can report activation digests|Not confirmed yet.
+56|status|Is the 24-hour fuzz run of the GGUF validator done?|the 24 h run is still needed|No, it is still needed.
+57|how_to|Where does the Phase 0 harness write its report?|Results live in `<work>/p0-report.json`|<work>/p0-report.json
+58|fact|How long does a cold load of a 5 GB model from a hard disk take?|cold model load from an HDD (≈28 s for 5 GB)|About 28 s.
+59|fact|What does the Phase 0 seeder gate measure after decision 22?|the gate now measures ≥80% of what the seeders are allowed to send|At least 80% of what the seeders may send.
+60|how_to|Which flag turns off the requester's spot checks?|`QUILTMESH_SHARED_SPOT_CHECKS=0` to disable|QUILTMESH_SHARED_SPOT_CHECKS=0
+61|fact|Could the confined stage helper read /etc/passwd?|Secret file outside the allowlist, `/etc/passwd`, and parent `/proc/<pid>/environ` are unreadable.|No.
+62|fact|How large is the 256-slot stateful export?|18 files, 3,010,417,503 bytes total|18 files, 3,010,417,503 bytes.
+63|status|Was context beyond 512 slots calibrated for the stateful Qwen3 pipeline?|longer context (1K+), larger models and real DeepSeek-class MoE remain open|No, it remains open.
+64|status|Does the cadence and padding design stream tokens as they are generated?|Streaming tokens as they are generated (approach B below).|No, that is a non-goal.
+65|fact|How much VRAM does a 4-layer f32 slice of Qwen3 0.6B use?|uses about 640 MiB|About 640 MiB.
+66|fact|Which pooling values does the embedding manifest allow?|"pooling": "mean" \| "cls" \| "last" \| "max"|mean, cls, last and max.
+67|fact|Does Quiltmesh use a DHT for peer discovery?|No DHT in v1.|Not in v1.
+68|status|Does decision 35 cover models made by the project itself?|06 #35 covers curated upstream models only|No, only curated upstream models.
+69|fact|When is a slice hashed again before it is announced?|on the first join in a daemon process, after any fetch, and whenever the slice file's identity (inode), size or modification time has changed|On the first join, after a fetch, and when the file's inode, size or time changed.
+70|how_to|What does the embedding cross-host donor need before the run?|donor host needs the embedding GGUF at the --donor-model path|The embedding GGUF at the --donor-model path.
+71|status|Can the sandboxed daemon listen on a UDP port on Linux?|Listen on a UDP port \| **allowed** (finding 2)|Yes, it is allowed.
+72|fact|How fast does the GTX 1050 Ti generate with the small model on CUDA?|**91.15 ± 0.07**|91 tokens/s.
+73|fact|Are shared embedding vectors normalised by the donor?|signed mean pooling, L2 normalize (the signed manifest bit)|Yes, L2 normalised when the manifest says so.
+74|status|Can users import a personal model in Phase 1?|No Local-only personal model import UI in Phase 1|No.
+75|fact|How quickly does a Shared request fail when the relay's TLS is unusable?|the request failed in 0.2 s with HTTP 502|In 0.2 s, with HTTP 502.
+76|fact|To which context length was P3h calibrated?|Context/state length calibrated to **64** with a 20-token prompt|64
+77|fact|Does Quiltmesh download models in the background without being asked?|no unsolicited background model download or caching (06 #28)|No.
+78|status|Are portable credits part of v1?|no portable credits/tokens; fair-use queues with tit-for-tat priority|No, only pairwise local receipts.
+79|status|What must happen before Shared mode inference opens in public builds?|06 #10 requires a legal review, an 18+ confirmation to donate and an abuse report button on Shared mode answers|A legal review, an 18+ confirmation and an abuse report button.
+80|fact|What does the requests API return for an unknown model class?|Unknown class is 400.|400
+81|status|Is support for Windows donors finished?|Windows donors; keeping stages loaded between replies|No, it is a next project.
+82|fact|How long was the first token of Qwen3 8B on the GTX 1050 Ti after loading?|First token, first request (prompt 6 tokens) \| **3.0 s**|3.0 s
+83|fact|After how long is a donor that stops renewing gone from the capacity list?|a donor that stops renewing is gone after 45 seconds|45 seconds.
+84|fact|How can a program outside the AppContainer reach the daemon API on Windows?|Same API on a named pipe \| **works**|Through a named pipe.
+85|fact|Are vectors from the local embeddings API L2-normalised by default?|(default **unnormalized**, matching upstream weights)|No, unnormalised by default.
+86|status|What is the status of the Skippy donor chain design?|Status: approved.|Approved.
+87|status|Which compression do the Qwen3 descriptors use for state tensors?|(currently the Qwen3 descriptors use `none`)|None.
+88|fact|Do matching activation digests prove that a donor computed honestly?|They do not show that a donor computed honestly|No.
+89|fact|How fast were later requests in the two-continent split?|Split, later requests (3) \| 1.42–1.58|1.42 to 1.58 tokens/s.
+90|fact|How close to whole-file speed must range fetches be in spike S2?|Range fetches match whole-file download speed within 10%.|Within 10%.
+91|status|Is the swap and runtime-wipe test for prompts done?|swap/runtime-wipe tests remain pending|No, it is pending.
+92|status|Has the P5 check passed for relay1?|P5 pending.)|No, P5 is pending.
+95|fact|What is the fallback if public Rekor can't be used?|run a small own log (Trillian/Tessera-style) with 2+ independent witnesses|An own small log with at least two witnesses.
+101|status|Can Local inference seed downloads?|unless the user turns on "Share my downloads" (06 #47)|Only if the user turns on "Share my downloads".
+102|fact|What is the default donation share in the governor's envelope?|donation share `sharePct` 0, which donates nothing (06 #60)|0, which donates nothing.
+105|fact|How are routes with an expired or revoked role certificate labelled?|Unknown/expired/revoked/tampered/unpinned credentials fall back to ordinary-donor labels.|As ordinary donors.
+106|fact|Which techniques are planned for activation fingerprints?|TOPLOC-style hashes, or random projections as in Activation-DiFR|TOPLOC-style hashes or random projections.
+107|fact|How long can the wait between retries of a failed slice download get?|waiting longer each time, up to ten minutes|Up to ten minutes.
+111|status|Which decisions are needed before building the speed plan?|Decisions needed before building: B6 (donors see neighbours' IP addresses) and B9 (text leaves before send).|B6 and B9.
+112|how_to|Where is the qm-sign command documented?|[docs/qm-sign.md](docs/qm-sign.md)|In daemon/docs/qm-sign.md.
+114|fact|How many loopback ports does a Skippy worker use?|uses three fixed loopback ports|Three.
+116|fact|Is relaxed acceptance of low-impact tokens used in speculation?|Relaxed acceptance of "low-impact" tokens is not used.|No.
+120|status|Are embedding models part of v1?|This is **not** v1 (Phases 0–2) and **not** v2 (Phase 3 chat serving).|No, and not of v2.
+123|status|Is the 5-second first-token gate automated?|7B first token ≤5 s \| not automated|No.
+124|fact|Which llama.cpp build should GPU spike tests use?|use the current **Vulkan** build of llama.cpp, not the old CUDA build|The current Vulkan build.
+126|fact|Does the project tracker index third-party content automatically?|Project tracker/index endpoints do not automatically index/ mirror third-party content|No.
+128|fact|How many people does the plan put on track T1?|One person on T10 first; two on T1|Two.
+129|fact|How fast must Shared chat be to be usable, according to the MoE plan?|Usable chat needs about 1 token/s|About 1 token/s.
+130|fact|Which package runs the queue fairness gate?|3a queue fairness + per-identity rate limits \| `internal/sharednode`|internal/sharednode
+131|fact|Which key type does a donor create for each link?|fresh X25519 key per link|X25519
+133|fact|How many accepted tokens per pass does track T2 aim for?|target 4 or more|4 or more.
+135|how_to|How do I run the Phase 1 gate harness?|python3 infra/p1/p1_gates.py --work /tmp/p1-gates|python3 infra/p1/p1_gates.py --work /tmp/p1-gates
+136|fact|Which file format may Shared mode slices have?|Shared mode slices are layer ranges of the same GGUF, 06 #50|Layer ranges of the same GGUF.
+137|fact|Does a Shared mode requester download the whole model?|No whole-model download and no heavy compute on the requester's PC.|No.
+138|fact|After how long do index lists expire by default?|Index lists expire (default 30 days)|30 days.
+141|fact|Which file formats are allowed in v1?|Data-only formats only: GGUF and safetensors in v1|GGUF and safetensors.
+146|fact|Are third-party analytics used in the app?|no third-party analytics in app|No.
+147|fact|How long is a donor work lease by default?|(2 s default)|2 seconds.
+149|status|Does the context and KV-state note add a release gate?|It does not add a v1/v2 gate|No.
+150|fact|Why were bit-identical vectors rejected as a gate?|S9 shows Q8_0 gemv is not bitwise|Because Q8_0 matrix products aren't bitwise equal.
+152|fact|Can Local inference ever be paywalled?|Local inference is never paywalled.|No.
+164|fact|May private prompts be used for prefix KV caching on operator mirrors?|Only for public/shared content, never private user prompts|No.
+165|fact|Does the tracker keep a history of donor availability?|the tracker keeps no history|No.
+166|how_to|Which script automates the Phase 4 farming gates?|python3 infra/p4mon/p4mon_gates.py --work /tmp/p4-gates|infra/p4mon/p4mon_gates.py
+168|fact|How much CPU may a maintainer node use at most?|CPU duty ≤25% (`MaxOperatorCPUDutyPct`)|25%
+169|status|When are Shared embeddings released to users?|the user-facing Shared embeddings release is post-v2|After v2.
+170|how_to|How do I run only the spot and queue gates of Phase 3?|python3 infra/p3/p3_gates.py --only 'spot\|queue'|p3_gates.py --only 'spot\|queue'
+171|fact|Can others see who voted for a model request?|public views show aggregate counts and the request text, not who voted|No.
+175|how_to|How do I create an index signing key with its trust root?|./qm-sign keygen -out index.key.json -trust-root trust-roots.json|qm-sign keygen -out index.key.json -trust-root trust-roots.json
+176|fact|Is direct peer-to-peer used for Shared inference?|inference stays relay-only so donors do not learn requester IPs|No, it is relay-only.
+178|status|Has an MoE model been run through a slice chain?|no MoE model has been run through a chain|No.
+179|fact|Can an ordinary donor read a Shared mode request?|ordinary donor machines compute their requests and can read them|Yes.
+181|status|Is a three-daemon chain with slice-only donors covered by tests?|A chain through three daemons, each with only its slice, returning the same tokens as full-file donors.|No, it is listed as not covered.
+185|fact|What makes Quiltmesh unique, according to the vision?|Nobody combines discovery + tile swarm + joint budget compiler + tiered inference + reciprocity + governor in one mass-user app.|It combines all these parts in one app for ordinary users.
+188|fact|How much may donated work slow down the foreground?|<5% foreground degradation, zero VRAM-pressure events on target devices|Less than 5%.
+189|how_to|Which endpoint creates a model request?|`POST /v0/requests` — create request body|POST /v0/requests
+190|status|Do donors get slices assigned automatically?|**Donors do not get slices automatically.**|No, they need a hand-written config.
+191|fact|Which sandbox parts does the macOS adapter use?|Seatbelt profile, background QoS, watchdog pause/ kill/memory limit|A Seatbelt profile, background QoS and a watchdog.
+193|fact|How close to S1's throughput must the sidecar be in spike S3?|throughput within 5% of S1|Within 5%.
+194|how_to|What comes first when a relay is replaced?|add replacement relay to client/index config first|Add the replacement relay to the client and index config.
+195|fact|How much KV state does the 512-slot pipeline move per step?|16,777,224 B \| 7 \| ~112 MiB|About 112 MiB.

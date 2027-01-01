@@ -8,7 +8,7 @@ Written and committed before any question was written and before the documents o
 - Old version: `f4dd253e07b60129085c2f7697b62a86dbe28ada`, the last commit on `main` before 23 December 2026, US Central time.
 - New version: `ee6f9d6ad992a9e087eefab95324468c6fb9659a`, the last commit before 31 December 2026.
 - The two commits were chosen by date alone.
-- Application: the search of [Samay](https://github.com/kdsmith18542/samay), with its default settings, five results and a separate index for each version.
+- Application: the search of [Samay](https://github.com/kdsmith18542/samay), with its default settings, five results and a separate index for each version. It is built from a separate clone, and its commit is recorded with the results.
 
 ## Questions
 
@@ -17,6 +17,8 @@ Written and committed before any question was written and before the documents o
 3. One question is written for each section from the old version alone. It asks for one fact a reader could act on, with the exact quote that answers it. A section that states no such fact is skipped, recorded, and replaced by the next one.
 
 **Added before any question was written or the new version was opened:** about half of the 90 held-out sections are dated test reports under `spikes/`, which rarely change, so there may be too few `outdated` answers. The next 50 held-out sections outside `spikes/` are added. The success rules apply to all 140 together, and the two groups are also reported separately.
+
+Skipped for stating no such fact: held-out sections 54 and 94. The first 90 end at section 91.
 
 ## The right result
 
