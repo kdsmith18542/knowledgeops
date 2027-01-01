@@ -1,0 +1,48 @@
+# Development
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, exact integer retrieval, audits, DotProof adapter and bounds |
+| `tests/prototype.rs` | Integration tests, including the real QuiltMesh/Qwen3 fixture |
+| `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
+| `docs/` | Design, prior art/roadmap and history of the former release-check work |
+| `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows |
+| `.github/dependabot.yml` | Weekly grouped Cargo and GitHub Actions updates |
+
+## Build and test
+
+Requires Rust 1.85+ (developed with Rust 1.100).
+
+```sh
+cargo fmt --check
+cargo test --locked
+```
+
+## Real fixture
+
+`examples/quiltmesh-pack.json` was built with DotProof exact Qwen3-Embedding-0.6B
+vectors; model/config/tokenizer SHA-256 values match DotProof's pinned hashes.
+It is a small 4-snippet fixture, not a claim about retrieval quality on a full
+corpus. The source snippets and query are in `examples/quiltmesh-snippets.jsonl`
+and `examples/quiltmesh-query.json`.
+
+`import-dotproof` joins DotProof vector JSONL with text JSONL:
+
+```sh
+cargo run --quiet -- import-dotproof \
+  --vectors dotproof.jsonl --texts texts.jsonl --out entries.jsonl
+cargo run --quiet -- build --entries entries.jsonl --out pack.json \
+  --model-name Qwen3-Embedding-0.6B \
+  --weights-sha256 0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd \
+  --config-sha256 b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9 \
+  --tokenizer-sha256 def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a \
+  --arithmetic dotproof-int/3 --activation-bits 16 --dimension 1024
+```
+
+## Repository workflow
+
+`main` is protected: changes go through a pull request, required `Checks` must be
+green, and GitHub Actions are pinned to full commit SHAs. Private working notes
+belong in `internal-docs/`, which is ignored and must never be tracked.
