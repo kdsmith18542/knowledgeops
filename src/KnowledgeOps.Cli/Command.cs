@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using KnowledgeOps.Core;
 
@@ -9,11 +8,14 @@ public static class Command
     const string Help = """
         knowledgeops: check a document update before it reaches your RAG application.
 
+          knowledgeops check --old DIR --new DIR --suite FILE --target FILE --out DIR
+                                                              run the tests on both versions and write a report
           knowledgeops compare --old DIR --new DIR [--json]   show which sections changed
           knowledgeops sections DIR [--json]                  list the sections of a document folder
           knowledgeops --version
 
-        Exit codes: 0 done, 3 the command could not finish.
+        Exit codes: 0 done or passed, 1 the check failed, 2 the check is incomplete,
+        3 the command could not finish.
         """;
 
     public static int Run(string[] args, TextWriter output, TextWriter error)
@@ -26,8 +28,11 @@ public static class Command
                     output.WriteLine(Help);
                     return 0;
                 case ["--version"]:
-                    output.WriteLine(typeof(Command).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion);
+                    output.WriteLine(Check.SoftwareVersion);
                     return 0;
+                case ["check", .. var rest]:
+                    var options = new Options(rest, ["old", "new", "suite", "target", "out"], []);
+                    return (int)Check.Run(options.Required("old"), options.Required("new"), options.Required("suite"), options.Required("target"), options.Required("out"), output).GetAwaiter().GetResult();
                 case ["compare", .. var rest]:
                     Compare(new Options(rest, ["old", "new"], ["json"]), output);
                     return 0;

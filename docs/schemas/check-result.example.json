@@ -36,16 +36,15 @@
   ],
   "findings": [
     {
-      "finding_id": "fnd_example",
       "type": "lost_evidence",
       "query_case_id": "qcase_example",
-      "label": "stable",
+      "version": "new",
+      "critical": true,
       "old_rank": 1,
       "new_rank": null,
-      "section_ids": [
-        "sec_example"
-      ],
-      "explanation": "Required text is unchanged but was not returned from the new version."
+      "document": "specs/product.md",
+      "text": "The maximum operating temperature is 95 °C.",
+      "explanation": "the section did not change, but its text is no longer among the first 5 results"
     }
   ],
   "limitations": []

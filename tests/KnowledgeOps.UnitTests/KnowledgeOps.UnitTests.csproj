@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\KnowledgeOps.Cli\KnowledgeOps.Cli.csproj" />
+    <ProjectReference Include="..\KnowledgeOps.FakeApp\KnowledgeOps.FakeApp.csproj" />
     <ProjectReference Include="..\..\src\KnowledgeOps.Core\KnowledgeOps.Core.csproj" />
   </ItemGroup>
 
