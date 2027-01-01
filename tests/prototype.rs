@@ -5,12 +5,13 @@ use knowledgeops_pack::pack::{
     build_pack, check_consistency, leaf_proof, verify_leaf_proof, verify_pack, ModelBinding, Pack,
     RawEntry, TrustedRoot,
 };
+use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::retrieval::{
-    exact_dot, exact_top_k_with_ties, verify_claimed_retrieval, ClaimedHit,
+    exact_dot, exact_top_k_with_ties, verify_claimed_retrieval, ClaimedHit, RANKING,
 };
 
 /// Published root of `examples/quiltmesh-pack.json`.
-const QUILTMESH_ROOT: &str = "aba81fc76feaa164c5d4c472d1004973860fe3e6e6d1f20cd356c0a52efd33a6";
+const QUILTMESH_ROOT: &str = "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5";
 
 fn model(dim: usize) -> ModelBinding {
     ModelBinding {
@@ -90,10 +91,11 @@ fn verify_detects_text_and_vector_tampering() {
 fn exact_dot_and_ranking_are_exact_with_tie_break() {
     assert_eq!(exact_dot(&[2, 3], &[4, -1]).unwrap(), 5);
     let pack = sample_pack();
-    let (hits, ties) = exact_top_k_with_ties(&pack, &[10, 0, 0], 2).unwrap();
+    // a and b have the same direction; c and d are equally far from the query.
+    let (hits, ties) = exact_top_k_with_ties(&pack, &[10, 0, 0], 3).unwrap();
     assert_eq!(
         hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
-        vec!["a", "c"]
+        vec!["a", "b", "c"]
     );
     assert_eq!(ties, 1);
 }
@@ -107,7 +109,7 @@ fn claimed_retrieval_catches_hijack_and_accepts_truth() {
         .iter()
         .map(|h| ClaimedHit {
             id: h.id.clone(),
-            score: Some(h.score.to_string()),
+            score: Some(h.score),
         })
         .collect::<Vec<_>>();
     assert!(verify_claimed_retrieval(&pack, &published_root(&pack), &query, 2, &ok).is_ok());
@@ -170,7 +172,7 @@ fn retrieval_audit_checks_returned_proofs_and_exact_ranking() {
         .iter()
         .map(|h| ClaimedHit {
             id: h.id.clone(),
-            score: Some(h.score.to_string()),
+            score: Some(h.score),
         })
         .collect::<Vec<_>>();
     let report = audit_retrieval(&pack, &published_root(&pack), &query, 2, &good, 3, 9).unwrap();
@@ -207,23 +209,33 @@ fn real_dotproof_pack_fixture_verifies_and_audits() {
 fn margin_and_audit_plan_expose_boundary_risk() {
     let pack = sample_pack();
     let query = [10, 1, 0];
-    let margin = knowledgeops_pack::policy::retrieval_margin(&pack, &query, 2).unwrap();
-    // scores: c=21, a=20, d=19, b=10
-    assert_eq!(margin.kth_score, Some(20));
-    assert_eq!(margin.best_excluded_score, Some(19));
-    assert_eq!(margin.margin, Some(1));
-    let plan = knowledgeops_pack::policy::plan_retrieval_audit(&pack, &query, 2, 1, 1, 7).unwrap();
-    assert_eq!(plan.returned, vec!["c", "a"]);
-    assert_eq!(plan.boundary, vec!["d"]);
+    let margin = retrieval_margin(&pack, &query, 2).unwrap();
+    // Cosines: a = b = 20 / sqrt(4 * 101), c = 21 / sqrt(5 * 101), d = 19 / sqrt(5 * 101)
+    assert_eq!(margin.ranking, RANKING);
+    assert_eq!(margin.kth_score.unwrap().dot(), 10);
+    assert_eq!(margin.best_excluded_score.unwrap().dot(), 21);
+    assert_eq!(margin.margin_at_least.as_deref(), Some("0.060549455280"));
+    assert_eq!(margin.ties_beyond_k, 0);
+    let plan = plan_retrieval_audit(&pack, &query, 2, 1, 1, 7).unwrap();
+    assert_eq!(plan.ranking, RANKING);
+    assert_eq!(plan.returned, vec!["a", "b"]);
+    assert_eq!(plan.boundary, vec!["c"]);
     assert_eq!(plan.all_targets.len(), 4);
-    assert_eq!(plan.query_margin.as_deref(), Some("1"));
+    assert_eq!(plan.margin_at_least, margin.margin_at_least);
+
+    let tied = retrieval_margin(&pack, &query, 1).unwrap();
+    assert_eq!(tied.margin_at_least.as_deref(), Some("0.000000000000"));
+    assert_eq!(tied.ties_beyond_k, 1);
+    let all = retrieval_margin(&pack, &query, 4).unwrap();
+    assert_eq!(all.best_excluded_score, None);
+    assert_eq!(all.margin_at_least, None);
 }
 
 fn claims(hits: &[knowledgeops_pack::retrieval::ScoredEntry]) -> Vec<ClaimedHit> {
     hits.iter()
         .map(|h| ClaimedHit {
             id: h.id.clone(),
-            score: Some(h.score.to_string()),
+            score: Some(h.score),
         })
         .collect()
 }
@@ -291,8 +303,9 @@ fn rebuilt_forgery_is_refused_by_trusted_root() {
 fn pack_root_covers_every_header_field() {
     let pack = sample_pack();
     let root = published_root(&pack);
-    let edits: [fn(&mut Pack); 15] = [
+    let edits: [fn(&mut Pack); 16] = [
         |p| p.format.push('x'),
+        |p| p.ranking.push('x'),
         |p| p.vector_encoding.push('x'),
         |p| p.chunking = "other-chunks".into(),
         |p| p.model.name.push('x'),
@@ -328,7 +341,7 @@ fn changed_chunking_is_refused() {
 #[test]
 fn inclusion_proof_is_bound_to_entry_count() {
     let raw = (0..8)
-        .map(|i| entry(&format!("e{i}"), "text", &[i, 0, 0]))
+        .map(|i| entry(&format!("e{i}"), "text", &[i + 1, 0, 0]))
         .collect();
     let pack = build_pack(model(3), "test-chunks-v1".into(), raw).unwrap();
     let root = published_root(&pack);
@@ -347,12 +360,29 @@ fn inclusion_proof_is_bound_to_entry_count() {
 }
 
 #[test]
-fn version_0_1_packs_are_refused() {
+fn older_formats_are_refused() {
+    for version in ["0.1", "0.2"] {
+        let mut value = serde_json::to_value(sample_pack()).unwrap();
+        value["format"] = format!("knowledgeops-exact-pack/{version}").into();
+        value.as_object_mut().unwrap().remove("ranking");
+        let pack: Pack = serde_json::from_value(value).unwrap();
+        let errors = verify_pack(&pack, &published_root(&pack)).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("unsupported format"));
+    }
+}
+
+#[test]
+fn other_rankings_are_refused() {
     let mut pack = sample_pack();
-    pack.format = "knowledgeops-exact-pack/0.1".into();
-    let errors = verify_pack(&pack, &published_root(&pack)).unwrap_err();
+    pack.ranking = "dot-product".into();
+    let root = published_root(&pack);
+    let errors = verify_pack(&pack, &root).unwrap_err();
     assert_eq!(errors.len(), 1);
-    assert!(errors[0].contains("unsupported format"));
+    assert!(errors[0].contains("unsupported ranking"));
+    let proof = leaf_proof(&pack, "a").unwrap();
+    let error = verify_leaf_proof(&pack.header(), &root, &pack.entries[0], &proof).unwrap_err();
+    assert!(error.contains("unsupported ranking"));
 }
 
 #[test]

@@ -1,47 +1,47 @@
 use crate::bounds::leaf_detection_probability;
 use crate::pack::Pack;
-use crate::retrieval::exact_top_k_with_ties;
+use crate::retrieval::{rank_entries, ties_beyond, CosineScore, RANKING};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MarginInfo {
-    pub kth_score: Option<i128>,
-    pub best_excluded_score: Option<i128>,
-    pub margin: Option<i128>,
+    /// The ranking rule, [`RANKING`].
+    pub ranking: String,
+    pub kth_score: Option<CosineScore>,
+    pub best_excluded_score: Option<CosineScore>,
+    /// Lower bound on the cosine gap between the two scores; see
+    /// [`CosineScore::gap_at_least`].
+    pub margin_at_least: Option<String>,
     pub ties_beyond_k: usize,
 }
 
-/// Exact score gap between the k-th returned entry and the best excluded entry.
+/// Cosine gap between the k-th returned entry and the best excluded entry.
 /// A smaller margin means a small vector change can move the boundary.
 pub fn retrieval_margin(pack: &Pack, query: &[i32], k: usize) -> Result<MarginInfo, String> {
     if k == 0 {
         return Err("k must be at least 1".into());
     }
-    let (hits, ties) = exact_top_k_with_ties(pack, query, k)?;
-    let kth_score = hits.last().map(|h| h.score);
-    let mut all: Vec<(String, i128)> = pack
-        .entries
-        .iter()
-        .map(|e| Ok((e.id.clone(), crate::retrieval::exact_dot(&e.vector, query)?)))
-        .collect::<Result<_, String>>()?;
-    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let best_excluded_score = all.get(hits.len()).map(|x| x.1);
-    let margin = match (kth_score, best_excluded_score) {
-        (Some(kth), Some(excluded)) => Some(kth - excluded),
-        _ => None,
-    };
+    let ranked = rank_entries(pack, query)?;
+    let kth_score = ranked.iter().take(k).next_back().map(|e| e.score);
+    let best_excluded_score = ranked.get(k).map(|e| e.score);
     Ok(MarginInfo {
+        ranking: RANKING.into(),
         kth_score,
         best_excluded_score,
-        margin,
-        ties_beyond_k: ties,
+        margin_at_least: kth_score
+            .zip(best_excluded_score)
+            .map(|(kth, excluded)| kth.gap_at_least(&excluded)),
+        ties_beyond_k: ties_beyond(&ranked, k),
     })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AuditPlan {
-    pub query_margin: Option<String>,
+    /// The ranking rule, [`RANKING`].
+    pub ranking: String,
+    /// See [`MarginInfo::margin_at_least`].
+    pub margin_at_least: Option<String>,
     pub returned: Vec<String>,
     pub boundary: Vec<String>,
     pub sampled: Vec<String>,
@@ -84,18 +84,13 @@ pub fn plan_retrieval_audit(
         return Err("k must be at least 1".into());
     }
     let margin = retrieval_margin(pack, query, k)?;
-    let mut all: Vec<(String, i128)> = pack
-        .entries
-        .iter()
-        .map(|e| Ok((e.id.clone(), crate::retrieval::exact_dot(&e.vector, query)?)))
-        .collect::<Result<_, String>>()?;
-    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let returned: Vec<String> = all.iter().take(k).map(|x| x.0.clone()).collect();
+    let all = rank_entries(pack, query)?;
+    let returned: Vec<String> = all.iter().take(k).map(|x| x.id.clone()).collect();
     let boundary_ids: Vec<String> = all
         .iter()
         .skip(k)
         .take(boundary)
-        .map(|x| x.0.clone())
+        .map(|x| x.id.clone())
         .collect();
     let mut selected: HashSet<String> = returned
         .iter()
@@ -104,7 +99,7 @@ pub fn plan_retrieval_audit(
         .collect();
     let remaining: Vec<String> = all
         .iter()
-        .map(|x| x.0.clone())
+        .map(|x| x.id.clone())
         .filter(|id| !selected.contains(id))
         .collect();
     let mut sampled = Vec::new();
@@ -129,7 +124,8 @@ pub fn plan_retrieval_audit(
     let n = pack.entries.len();
     let sampled_count = all_targets.len().min(n);
     Ok(AuditPlan {
-        query_margin: margin.margin.map(|m| m.to_string()),
+        ranking: RANKING.into(),
+        margin_at_least: margin.margin_at_least,
         returned,
         boundary: boundary_ids,
         sampled,

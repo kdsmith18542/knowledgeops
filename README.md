@@ -16,8 +16,8 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 
 - **Implemented:** canonical pack format with model binding, corpus/vector/entry
   Merkle roots and one pack root over the whole pack; verification and Merkle
-  inclusion proofs against a pack root that the checker supplies; exact integer
-  dot-product top-k with deterministic tie-break; `verify`, `verify-retrieval`,
+  inclusion proofs against a pack root that the checker supplies; top-k by cosine
+  similarity, decided exactly with integers, with deterministic tie-break; `verify`, `verify-retrieval`,
   deterministic leaf-sampling `audit`, `audit-retrieval` (returned proofs +
   exact ranking + samples), and `import-dotproof` for DotProof's base64
   little-endian int32 JSONL output.
@@ -54,7 +54,7 @@ cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confide
 The QuiltMesh example is checked against its published pack root:
 
 ```sh
-ROOT=aba81fc76feaa164c5d4c472d1004973860fe3e6e6d1f20cd356c0a52efd33a6
+ROOT=5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5
 cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
 cargo run --quiet -- margin --pack examples/quiltmesh-pack.json --root "$ROOT" \
@@ -63,10 +63,33 @@ cargo run --quiet -- audit-plan --pack examples/quiltmesh-pack.json --root "$ROO
   --query examples/quiltmesh-query.json --k 3 --boundary 1 --samples 1 --seed 7
 ```
 
+### Ranking and scores
+
+Results are ranked by cosine similarity, so a longer vector has no advantage.
+Every comparison uses exact integers, and entries with equal cosines are ordered by
+id. The pack names this rule as `"ranking": "cosine-exact/1"`, and the pack root
+covers it.
+
+`query` prints each score as the three integers that define the cosine:
+
+```json
+{"dot": "20736144389870", "entry_norm_squared": "30500715980068", "query_norm_squared": "38312426523373"}
+```
+
+The cosine is `dot / sqrt(entry_norm_squared * query_norm_squared)`, here about
+0.6066. `verify-retrieval` and `audit-retrieval` compare ids and scores exactly.
+
+`margin` prints the scores on both sides of the top-k boundary and
+`margin_at_least`, a lower bound on the cosine gap between them.
+[Design](docs/design.md#ranking) defines both.
+
+A pack cannot contain an all-zero vector, and a query cannot be one, because a zero
+vector has no cosine.
+
 ### Pack roots
 
 `build` prints the pack root: one SHA-256 hash that commits to the format, model
-binding, vector encoding, chunking, entry count and every entry. Publish it
+binding, vector encoding, ranking rule, chunking, entry count and every entry. Publish it
 somewhere other than the pack file.
 
 `verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`, `margin` and
@@ -78,7 +101,8 @@ root.
 pack received from someone else, get the root from its publisher: a root computed
 from the received file does not show who made it.
 
-Packs in format 0.1 are refused. See the [changelog](CHANGELOG.md) to rebuild one.
+Packs in formats 0.1 and 0.2 are refused. See the [changelog](CHANGELOG.md) to
+rebuild one.
 
 ### Importing vectors
 

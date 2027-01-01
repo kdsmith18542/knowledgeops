@@ -2,19 +2,32 @@
   "hits": [
     {
       "id": "qm-readme-1",
-      "score": "20736144389870",
+      "score": {
+        "dot": "20736144389870",
+        "entry_norm_squared": "30500715980068",
+        "query_norm_squared": "38312426523373"
+      },
       "source": "README.md"
     },
     {
       "id": "qm-license-1",
-      "score": "20239649710770",
+      "score": {
+        "dot": "20239649710770",
+        "entry_norm_squared": "30885647120365",
+        "query_norm_squared": "38312426523373"
+      },
       "source": "README.md"
     },
     {
       "id": "qm-embed-1",
-      "score": "17248852014710",
+      "score": {
+        "dot": "17248852014710",
+        "entry_norm_squared": "25301540827981",
+        "query_norm_squared": "38312426523373"
+      },
       "source": "docs/design/embedding-models.md"
     }
   ],
+  "ranking": "cosine-exact/1",
   "ties_beyond_k": 0
 }

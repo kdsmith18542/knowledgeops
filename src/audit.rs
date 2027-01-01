@@ -1,5 +1,5 @@
 use crate::pack::{leaf_proof, verify_leaf_proof, verify_pack, Pack, TrustedRoot};
-use crate::retrieval::{compare_with_exact_top_k, ClaimedHit};
+use crate::retrieval::{compare_with_exact_top_k, ClaimedHit, RANKING};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -22,6 +22,8 @@ pub struct RetrievalAuditReport {
     pub trusted_root: String,
     /// The pack is consistent and matches `trusted_root`.
     pub pack_valid: bool,
+    /// The ranking rule that the claim was checked against, [`RANKING`].
+    pub ranking: String,
     pub claimed_matches_exact_top_k: bool,
     pub returned_proofs_ok: bool,
     pub sample_size: usize,
@@ -163,6 +165,7 @@ pub fn audit_retrieval(
     Ok(RetrievalAuditReport {
         trusted_root: trusted.to_hex(),
         pack_valid,
+        ranking: RANKING.into(),
         claimed_matches_exact_top_k,
         returned_proofs_ok,
         sample_size: sample_report.sample_size,

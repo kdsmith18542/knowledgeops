@@ -33,8 +33,8 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
    integer vectors, and the named model/tokenizer/config hashes. Exact
    bit-reproducible vectors (DotProof's integer Qwen3-Embedding backend) replace
    tolerance checks.
-2. **Retrieval correctness relative to the committed pack.** Exact integer dot
-   products, deterministic tie-breaking and verifiable top-k results. Returned
+2. **Retrieval correctness relative to the committed pack.** Exact cosine
+   ranking with integers, deterministic tie-breaking and verifiable top-k results. Returned
    passages and boundary candidates are checked against the committed vectors;
    compact authenticated indexing/pruning certificates are a design goal.
 3. **Targeted-hijack audits.** Random-leaf sampling (attributed to prior work)
@@ -48,7 +48,7 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
 DotProof is used as the pinned exact-embedding backend; it is not rewritten
 here. Samay is a separate project and not part of this design.
 
-## Pack prototype (format 0.2)
+## Pack prototype (format 0.3)
 
 Source: root Rust crate `knowledgeops-pack`, binary `kops-pack`.
 
@@ -60,7 +60,8 @@ Implemented:
   [Pack root](#pack-root));
 - Merkle inclusion proofs that verify against the pack root from the pack header,
   one entry and its proof;
-- exact `i128` dot-product top-k with deterministic id tie-break and tie count;
+- exact cosine top-k with deterministic id tie-break and tie count (see
+  [Ranking](#ranking));
 - `verify` (detects tampered text, vectors, ids and roots, and packs that do not
   match the trusted root);
 - `verify-retrieval` (checks a claimed top-k against exact recomputation from
@@ -89,15 +90,16 @@ Not yet implemented:
 ## Pack root
 
 The pack root is the domain-separated, length-prefixed SHA-256 hash
-(`hash_domain` in `src/merkle.rs`) under `knowledgeops:pack-root:v1` of, in order:
+(`hash_domain` in `src/merkle.rs`) under `knowledgeops:pack-root:v2` of, in order:
 
 1. `format` (UTF-8);
 2. the model binding digest (32 bytes), which covers the model name, weights,
    config and tokenizer hashes, arithmetic, activation bits and dimension;
 3. `vector_encoding` (UTF-8);
-4. `chunking` (UTF-8);
-5. `entry_count` (unsigned 64-bit little-endian);
-6. `corpus_root`, `vector_root` and `leaf_root`, each as its 64-character
+4. `ranking` (UTF-8);
+5. `chunking` (UTF-8);
+6. `entry_count` (unsigned 64-bit little-endian);
+7. `corpus_root`, `vector_root` and `leaf_root`, each as its 64-character
    lowercase hexadecimal string.
 
 **Trust.** The checker supplies the root from a source other than the pack. The
@@ -117,8 +119,50 @@ header after the header has been checked against the trusted root.
 **Signatures.** Packs are not signed. A detached signature can cover the 32-byte
 pack root without changing the pack format.
 
-**Versions.** The format string is part of the root. Format 0.1 had no pack root;
-0.1 packs are refused and must be rebuilt from their entries.
+**Versions.** The format string is part of the root. Format 0.1 had no pack root,
+and format 0.2 had no `ranking` field and ranked by the raw dot product. Packs in
+both formats are refused and must be rebuilt from their entries. Merkle roots do not
+change between 0.2 and 0.3; the pack root does.
+
+## Ranking
+
+The rule is named `cosine-exact/1`: cosine similarity in descending order, then entry
+id in ascending order of its UTF-8 bytes. Embedding vectors can differ in length, and
+a raw dot product favors longer ones.
+
+**Where it is recorded.** The pack header names the rule in `ranking`, and the pack
+root covers it, so a checker who has the root also knows how results must be ranked.
+A claimed result can name it too; a claim that names another rule is refused.
+
+**Score.** The square root in a cosine is usually irrational, so a score is the three
+integers that define it, each written in JSON as a decimal string:
+
+- `dot`, the dot product of the entry and query vectors;
+- `entry_norm_squared`, the sum of the squares of the entry vector;
+- `query_norm_squared`, the sum of the squares of the query vector.
+
+The cosine is `dot / sqrt(entry_norm_squared * query_norm_squared)`. A checker
+recomputes the integers from the two vectors and compares them exactly.
+
+**Comparison.** The query length is the same for every entry and cancels. Cosines with
+different signs are ordered by sign. For entries `a` and `b` with the same sign,
+compare `a.dot² * b.entry_norm_squared` with `b.dot² * a.entry_norm_squared`, and
+reverse the result when both are negative. Equality is a true tie.
+
+**Number sizes.** A product of two 32-bit values is at most 2^62 in magnitude. With `d`
+dimensions each score integer is at most `d * 2^62`, and each side of a comparison is
+at most `d³ * 2^186`. That passes 2^127 even in one dimension. Comparisons use 384-bit
+integers, which are large enough for any vector length below 2^64.
+
+**Margin.** The exact margin is the gap between the cosines of `kth_score` and
+`best_excluded_score`. `margin_at_least` is a lower bound on it in units of 10^-12: the
+k-th cosine rounded down, minus the best excluded cosine rounded up, and never below
+zero. The exact margin is less than 2 * 10^-12 above the bound. A bound of zero means
+a tie or a very small gap; `ties_beyond_k` tells them apart.
+
+**Zero vectors.** A zero vector has no direction and no cosine. `build` refuses an
+all-zero entry, verification refuses a pack that contains one, and ranking refuses an
+all-zero query.
 
 ## Quick start
 

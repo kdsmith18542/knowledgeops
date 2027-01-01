@@ -1,17 +1,18 @@
 use crate::merkle::{hash_domain, hex, merkle_proof, merkle_root, parse_hex, verify_merkle_proof};
+use crate::retrieval::RANKING;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-pub const FORMAT: &str = "knowledgeops-exact-pack/0.2";
+pub const FORMAT: &str = "knowledgeops-exact-pack/0.3";
 pub const VECTOR_ENCODING: &str = "int32-q16.16";
 
 const CORPUS_LEAF_DOMAIN: &str = "knowledgeops:corpus-leaf:v1";
 const VECTOR_LEAF_DOMAIN: &str = "knowledgeops:vector-leaf:v1";
 const ENTRY_LEAF_DOMAIN: &str = "knowledgeops:entry-leaf:v1";
 const MODEL_DOMAIN: &str = "knowledgeops:model-binding:v1";
-const PACK_ROOT_DOMAIN: &str = "knowledgeops:pack-root:v1";
+const PACK_ROOT_DOMAIN: &str = "knowledgeops:pack-root:v2";
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ModelBinding {
@@ -48,6 +49,9 @@ pub struct Pack {
     pub format: String,
     pub model: ModelBinding,
     pub vector_encoding: String,
+    /// How results are ranked. Absent before format 0.3.
+    #[serde(default)]
+    pub ranking: String,
     pub chunking: String,
     pub entries: Vec<Entry>,
     pub roots: Roots,
@@ -60,13 +64,16 @@ pub struct PackHeader {
     pub format: String,
     pub model: ModelBinding,
     pub vector_encoding: String,
+    /// How results are ranked. Absent before format 0.3.
+    #[serde(default)]
+    pub ranking: String,
     pub chunking: String,
     pub roots: Roots,
 }
 
 impl PackHeader {
     /// The single hash that commits to the format, model binding, vector
-    /// encoding, chunking, entry count and all entries.
+    /// encoding, ranking, chunking, entry count and all entries.
     pub fn pack_root(&self) -> [u8; 32] {
         hash_domain(
             PACK_ROOT_DOMAIN,
@@ -74,6 +81,7 @@ impl PackHeader {
                 self.format.as_bytes(),
                 &model_digest(&self.model),
                 self.vector_encoding.as_bytes(),
+                self.ranking.as_bytes(),
                 self.chunking.as_bytes(),
                 &(self.roots.entry_count as u64).to_le_bytes(),
                 self.roots.corpus_root.as_bytes(),
@@ -90,6 +98,7 @@ impl Pack {
             format: self.format.clone(),
             model: self.model.clone(),
             vector_encoding: self.vector_encoding.clone(),
+            ranking: self.ranking.clone(),
             chunking: self.chunking.clone(),
             roots: self.roots.clone(),
         }
@@ -231,6 +240,9 @@ pub fn build_pack(
                 model.dimension
             ));
         }
+        if is_zero(&entry.vector) {
+            return Err(zero_vector(&entry.id));
+        }
         let id = entry.id.clone();
         if by_id.insert(id.clone(), entry).is_some() {
             return Err(format!("duplicate entry id: {id}"));
@@ -257,10 +269,20 @@ pub fn build_pack(
         format: FORMAT.to_string(),
         model,
         vector_encoding: VECTOR_ENCODING.to_string(),
+        ranking: RANKING.to_string(),
         chunking,
         entries,
         roots,
     })
+}
+
+/// A zero vector has no direction, so it has no cosine and cannot be ranked.
+fn is_zero(vector: &[i32]) -> bool {
+    vector.iter().all(|x| *x == 0)
+}
+
+fn zero_vector(id: &str) -> String {
+    format!("entry {id}: vector is all zeros and has no cosine")
 }
 
 struct EntryHashes {
@@ -279,7 +301,7 @@ fn hash_entry(entry: &Entry, model: &ModelBinding) -> EntryHashes {
     }
 }
 
-/// Check an entry's vector length and the hashes stored beside its content.
+/// Check an entry's vector and the hashes stored beside its content.
 fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec<String> {
     let mut errors = Vec::new();
     if entry.vector.len() != model.dimension {
@@ -289,6 +311,9 @@ fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec
             entry.vector.len(),
             model.dimension
         ));
+    }
+    if is_zero(&entry.vector) {
+        errors.push(zero_vector(&entry.id));
     }
     if hex(&crate::merkle::sha256(entry.text.as_bytes())) != entry.text_sha256 {
         errors.push(format!("entry {}: text_sha256 mismatch", entry.id));
@@ -305,6 +330,10 @@ fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec
 
 fn unsupported_format(format: &str) -> String {
     format!("unsupported format: {format} (expected {FORMAT}; rebuild the pack from its entries)")
+}
+
+fn unsupported_ranking(ranking: &str) -> String {
+    format!("unsupported ranking: {ranking:?} (expected {RANKING})")
 }
 
 fn check_header_root(header: &PackHeader, trusted: &TrustedRoot) -> Result<(), String> {
@@ -343,6 +372,8 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
     if pack.format != FORMAT {
         errors.push(unsupported_format(&pack.format));
+    } else if pack.ranking != RANKING {
+        errors.push(unsupported_ranking(&pack.ranking));
     }
     if pack.vector_encoding != VECTOR_ENCODING {
         errors.push(format!(
@@ -444,6 +475,9 @@ pub fn verify_leaf_proof(
     check_header_root(header, trusted)?;
     if header.format != FORMAT {
         return Err(unsupported_format(&header.format));
+    }
+    if header.ranking != RANKING {
+        return Err(unsupported_ranking(&header.ranking));
     }
     if proof.id != entry.id {
         return Err("proof id does not match entry".into());

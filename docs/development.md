@@ -6,6 +6,7 @@
 | --- | --- |
 | `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, exact integer retrieval, audits, DotProof adapter and bounds |
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
+| `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
@@ -30,7 +31,7 @@ corpus. The source snippets and query are in `examples/quiltmesh-snippets.jsonl`
 and `examples/quiltmesh-query.json`.
 
 Its pack root is
-`aba81fc76feaa164c5d4c472d1004973860fe3e6e6d1f20cd356c0a52efd33a6`.
+`5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5`.
 When the fixture changes, update this value, the README and `QUILTMESH_ROOT` in
 both test files.
 
