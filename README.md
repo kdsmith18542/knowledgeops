@@ -59,9 +59,9 @@ Entry input is one JSON object per line:
 {"id":"a","source":"docs/a.md","text":"alpha","vector":[2,0,0]}
 ```
 
-Vectors are exact integers (the future adapter consumes DotProof Q16.16 int32
-vectors). Pack manifests bind the model/tokenizer/config hashes passed on
-`build`.
+Vectors are exact integers (the `import-dotproof` adapter consumes DotProof
+base64 little-endian int32 Q16.16 vector JSONL). Pack manifests bind the
+model/tokenizer/config hashes passed on `build`.
 
 ## Documentation
 
