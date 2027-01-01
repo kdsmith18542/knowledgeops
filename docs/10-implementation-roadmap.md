@@ -9,7 +9,7 @@ Ship one useful command first, prove it on real document changes, then add capab
 ### Phase 0 — Repository and contract lock
 
 Deliverables:
-- final project name and license decision;
+- final project name decision (the license is Apache 2.0);
 - domain glossary and v1 draft schemas for test cases, target responses, check results and release manifests;
 - section alignment rule and label change classes written down with worked examples;
 - target adapter contract;

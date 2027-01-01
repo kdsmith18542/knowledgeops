@@ -18,6 +18,7 @@
     <Version>0.1.0</Version>
     <Authors>grywrm</Authors>
     <PackageProjectUrl>https://github.com/kdsmith18542/knowledgeops</PackageProjectUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/kdsmith18542/knowledgeops</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>

@@ -79,7 +79,7 @@ The MVP needs no model. Later phases use standard endpoints (see `02-system-arch
 
 Rules:
 - Test every model feature with at least one unrelated server as well.
-- Calling an AGPL server over HTTP is different from including its code. Do not bundle or link one until the product licence is chosen and the effect is understood.
+- Calling an AGPL server over HTTP is different from including its code. KnowledgeOps is under Apache 2.0, so do not bundle or link one.
 - Use private local modes by default. A shared or distributed mode sends text to other machines and needs explicit permission.
 - Record server, model and revision, tokenizer, pooling, normalization and dimensions. Never mix vectors from different models; changing the model means rebuilding the index.
 
@@ -127,5 +127,4 @@ Answered by reading the code and documentation:
 Still open:
 - whether PCARA will publish its evidence types as a separate library or keep JSON contracts as the only boundary;
 - whether Skippy-QM's endpoints behave as documented under this product's conformance tests;
-- whether any supported DotProof path is useful here without overstating what its receipt proves;
-- which licence this project will use.
+- whether any supported DotProof path is useful here without overstating what its receipt proves.

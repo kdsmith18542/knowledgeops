@@ -4,6 +4,7 @@
 
 ### Added
 
+- The project is licensed under Apache 2.0.
 - `knowledgeops check` runs the same tests against both versions of an
   application, reports lost evidence, outdated evidence and permission leaks, and
   returns pass, fail or incomplete. It can ask a local command or an HTTP

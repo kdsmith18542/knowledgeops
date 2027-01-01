@@ -91,7 +91,8 @@ updates them weekly.
 - Specification pack version: `0.2.0` (2026-12-31).
 - Implementation status: Phase 1 started; see
   [`docs/10-implementation-roadmap.md`](10-implementation-roadmap.md).
-- Product name and license: open Phase 0 decisions; “KnowledgeOps” is the
-  working descriptor and repository name.
+- License: Apache 2.0, chosen on 31 December 2026.
+- Product name: an open Phase 0 decision; “KnowledgeOps” is the working
+  descriptor and repository name.
 - Security requirements and non-goals: [`docs/09-security-and-privacy.md`](09-security-and-privacy.md)
   and [`../SECURITY.md`](../SECURITY.md).

@@ -1,6 +1,7 @@
 # KnowledgeOps
 
 [![CI](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Status: specification pack 0.2.0](https://img.shields.io/badge/status-specification%20pack%200.2.0-yellow)](docs/README.md)
 
 A release check for the documents behind a RAG system. When documents change,
@@ -28,7 +29,7 @@ meant to differ, are in [docs/14-related-work.md](docs/14-related-work.md).
   decide how well it finds outdated answers. HTML files and confirming changed
   labels come later. See the
   [MVP backlog](docs/11-mvp-backlog.md).
-- The product name and license are open decisions.
+- The product name is an open decision.
 - Planned stack: .NET 10/C#, plain files for the first version, and PostgreSQL
   once releases can be switched and rolled back.
 
@@ -68,3 +69,8 @@ starting points:
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 Do not commit private documents, prompts, credentials or project data to this
 repository.
+
+## License
+
+[Apache License 2.0](LICENSE). Quotes from other projects under `trials/` keep
+their own licenses.
