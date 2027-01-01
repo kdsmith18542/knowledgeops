@@ -23,9 +23,10 @@ meant to differ, are in [docs/14-related-work.md](docs/14-related-work.md).
 ## Status
 
 - Current revision: **specification pack 0.2.0** (2026-12-31).
-- **The first version is being built.** The `check` command works, but how many
-  outdated answers it finds on real updates is still being measured. HTML files
-  and confirming changed labels come later. See the
+- **The first version is being built.** The `check` command works. Its
+  [first trial](trials/01-quiltmesh/RESULTS.md) on a real update was too small to
+  decide how well it finds outdated answers. HTML files and confirming changed
+  labels come later. See the
   [MVP backlog](docs/11-mvp-backlog.md).
 - The product name and license are open decisions.
 - Planned stack: .NET 10/C#, plain files for the first version, and PostgreSQL
