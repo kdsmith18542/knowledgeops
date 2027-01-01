@@ -1,0 +1,25 @@
+q-004	answered	ADR-0003 and README.md say there is no call graph
+q-012	answered	the rewritten SECURITY.md says it in new words
+q-016	lost	
+q-029	lost	passages mention a budget, not what happens past it
+q-033	answered	CRYPTOSEC-EVM.md says Cargo files are listed and never executed
+q-062	lost	
+q-066	answered	PHASE-1-STATUS.md says it
+q-081	answered	PHASE-1-STATUS.md lists bridges under Phase 2
+q-086	lost	passages name a default provider for an opt-in command; none says that nothing is on by default
+q-095	answered	UI.md and CRYPTOSEC-EVM.md name the variable
+q-129	lost	
+q-131	answered	TEST-MATRIX.md gives the count
+q-154	lost	a passage says CI hadn't run on GitHub, not what the audit found
+q-160	lost	
+q-161	lost	
+q-165	answered	ADR-0022 says there is no such sandbox
+q-168	lost	passages say native runners, not which one
+q-173	lost	
+q-178	lost	
+q-192	lost	
+q-209	answered	PHASE-2-COMPLETION.md gives the count
+q-211	answered	CRYPTOSEC-EVM.md says it in the same words
+q-216	answered	three passages say a hosted provider needs an explicit flag
+q-217	answered	README.md and CONTRACTS-V1.md say protocol v1
+q-219	lost	
