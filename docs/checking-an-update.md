@@ -95,7 +95,8 @@ Look at these parts of the report first:
 
 - **Lost evidence:** the text did not change, but the application no longer finds it.
 - **Outdated evidence:** the application returned text that is only in the old documents.
-- **Labels to review:** the section behind the answer changed, so the expected answer may be wrong now.
+- **Answers whose text changed:** the quoted text is gone or different, so the expected answer may be wrong now.
+- **Answers with edits nearby:** the quoted text is still there, but something else in its section changed.
 - **New text to review:** the expected text is the same, but new text was returned beside it and may contradict it.
 
 The check looks at what the application found. It does not judge the answer that

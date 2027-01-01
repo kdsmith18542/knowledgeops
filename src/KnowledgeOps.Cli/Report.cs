@@ -44,13 +44,16 @@ public static class Report
             output.WriteLine($"  {Name(gate.Result),-11}{gateNames[gate.Id]}: {Number(gate.Value)}{(gate.Detail is null ? "" : $" ({gate.Detail})")}");
         foreach (var (type, title) in problems)
             output.WriteLine($"{title}: {evaluation.Findings.Count(f => f.Type == type)}");
-        output.WriteLine($"Labels to review: {evaluation.Tests.Count(t => t.Label.Waiting)}");
+        var waiting = Waiting(evaluation);
+        output.WriteLine($"Answers whose text changed: {waiting.Count(t => !QuoteKept(t))}");
+        output.WriteLine($"Answers with edits nearby: {waiting.Count(QuoteKept)}");
         output.WriteLine($"Stable tests with new text to review: {evaluation.Findings.Where(f => f.Type == FindingType.NewEvidence).Select(f => f.QueryCaseId).Distinct().Count()}");
     }
 
     public static string Write(Evaluation evaluation, string releaseId, ITarget target)
     {
         var text = new StringBuilder();
+        var waiting = Waiting(evaluation);
         Line($"# Update check: {Name(evaluation.Outcome)}");
         Line();
         Line($"Release `{releaseId}`, {evaluation.Tests.Count} tests, application `{Inline(target.Version ?? target.Adapter)}`, first {target.Limit} results.");
@@ -71,26 +74,8 @@ public static class Report
         foreach (var (type, title) in problems)
             Findings(title, evaluation.Findings.Where(f => f.Type == type).ToList());
 
-        var waiting = evaluation.Tests.Where(t => t.Label.Waiting).ToList();
-        Heading("Labels to review", waiting.Count, "The text behind these answers changed. Check the expected answer against the new text.");
-        foreach (var t in waiting.Take(MaxPerList))
-        {
-            Test(t.Test);
-            Line($"{Sentence(t.Label.Reason)}.{(t.Test.ExpectedAnswer is { } answer ? $" Expected answer: `{Inline(answer)}`" : "")}");
-            foreach (var a in t.Label.Anchors.Where(a => a.Class != LabelClass.Stable))
-            {
-                Line();
-                Line($"Old text{(a.Old is null ? "" : $", `{Inline(a.Old.Location)}`")}:");
-                Code(a.Anchor.Quote!);
-                if (a.New is not null)
-                {
-                    Line();
-                    Line($"What is new in that section, `{Inline(a.New.Location)}`:");
-                    Code(Added(a.Old, a.New));
-                }
-            }
-        }
-        More(waiting.Count);
+        Labels("Answers whose text changed", waiting.Where(t => !QuoteKept(t)).ToList(), "The quoted text behind these answers is gone, changed or can't be matched. Check them first.");
+        Labels("Answers with edits nearby", waiting.Where(QuoteKept).ToList(), "The quoted text is still there, but something else in its section changed. Most of these are usually still right.");
 
         Findings("New text to review", evaluation.Findings.Where(f => f.Type == FindingType.NewEvidence).ToList());
         Findings("Text found in neither version", evaluation.Findings.Where(f => f.Type == FindingType.UnmatchedText).ToList());
@@ -152,6 +137,29 @@ public static class Report
             More(findings.Count);
         }
 
+        void Labels(string title, List<TestOutcome> tests, string explanation)
+        {
+            Heading(title, tests.Count, explanation);
+            foreach (var t in tests.Take(MaxPerList))
+            {
+                Test(t.Test);
+                Line($"{Sentence(t.Label.Reason)}.{(t.Test.ExpectedAnswer is { } answer ? $" Expected answer: `{Inline(answer)}`" : "")}");
+                foreach (var a in t.Label.Anchors.Where(a => a.Class != LabelClass.Stable))
+                {
+                    Line();
+                    Line($"Old text{(a.Old is null ? "" : $", `{Inline(a.Old.Location)}`")}:");
+                    Code(a.Anchor.Quote!);
+                    if (a.New is not null)
+                    {
+                        Line();
+                        Line($"What is new in that section, `{Inline(a.New.Location)}`:");
+                        Code(Added(a.Old, a.New));
+                    }
+                }
+            }
+            More(tests.Count);
+        }
+
         void More(int count)
         {
             if (count <= MaxPerList)
@@ -179,6 +187,11 @@ public static class Report
         var added = @new.Text.ReplaceLineEndings("\n").Split("\n\n").Where(p => old is null || !old.Flat.Contains(TextRules.Flatten(p), StringComparison.Ordinal)).ToList();
         return added.Count == 0 ? "(only removals)" : string.Join("\n\n", added);
     }
+
+    static List<TestOutcome> Waiting(Evaluation evaluation) => evaluation.Tests.Where(t => t.Label.Waiting).ToList();
+
+    /// <summary>True if every quote of the test is still in its section, so that only other text there changed.</summary>
+    static bool QuoteKept(TestOutcome test) => test.Label.Anchors.All(a => a.QuoteInNew);
 
     static string Rank(string version, int? rank) => rank is null ? "" : $" {version} rank: {rank}.";
 
