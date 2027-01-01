@@ -56,6 +56,8 @@ Run every test on both versions. Do not use a dependency graph to skip tests: an
 
 Text that appears in both versions is never called outdated.
 
+Returned text is looked up paragraph by paragraph, and line by line where a paragraph is in neither version. Pieces under 20 characters are not looked up. A leak in the old version is reported, but only a leak in the new version fails the check. A permission test is not run, and the check is incomplete, if the application can't be given the persona.
+
 ### Reusing answers (Phase 4)
 
 Retrieval is always repeated. A generated answer may be reused only if the target reports that the full model request is identical, including the prompt, retrieved text, model and settings. Score the answer again against the current expected answer, because the right answer may have changed while the request did not.

@@ -4,6 +4,11 @@
 
 ### Added
 
+- `knowledgeops check` runs the same tests against both versions of an
+  application, reports lost evidence, outdated evidence and permission leaks, and
+  returns pass, fail or incomplete. It can ask a local command or an HTTP
+  address, replay saved responses, or use a small built-in keyword search. See
+  [Checking an update](docs/checking-an-update.md).
 - `knowledgeops compare` shows which sections changed between two document
   folders, and `knowledgeops sections` lists the sections of one. Both can print
   JSON.

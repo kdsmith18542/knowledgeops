@@ -11,9 +11,11 @@ phases and exit gates.
 
 | Path | Contents |
 | --- | --- |
-| `src/KnowledgeOps.Core/` | Reading documents, sections, alignment and test labels. It has no package dependencies |
+| `src/KnowledgeOps.Core/` | Reading documents, sections, alignment, test labels, findings and gates. It has no package dependencies |
+| `src/KnowledgeOps.Targets/` | Asking an application: local command, HTTP, saved responses and the built-in keyword search |
 | `src/KnowledgeOps.Cli/` | The `knowledgeops` command |
 | `tests/KnowledgeOps.UnitTests/` | Unit tests |
+| `tests/KnowledgeOps.FakeApp/` | A small program that the tests check as if it were an application |
 | `docs/` | Specification pack: charter, requirements, architecture, domain model, engine specs, security, roadmap, backlog and agent rules |
 | `docs/docs/adr/` | Architecture decision records included in the spec pack |
 | `docs/schemas/` | Illustrative JSON example contracts (not frozen production schemas) |
