@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Pivoted to **Exact Retrieval Certificates** for portable knowledge packs; the
+- Pivoted to **Exact Retrieval Certificates** for portable retrieval packs; the
   former RAG release-check specs, .NET check command and trials were removed
   from the moving tree and preserved in Git history (see [docs/history.md](docs/history.md)).
 - Replaced the repository scaffold with a root Rust crate `knowledgeops-pack`

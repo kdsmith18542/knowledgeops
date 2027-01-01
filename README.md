@@ -3,7 +3,7 @@
 [![CI](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-KnowledgeOps is building **Exact Retrieval Certificates** for portable knowledge
+KnowledgeOps is building **Exact Retrieval Certificates** for portable retrieval
 packs: exact integer semantic vectors, Merkle commitments, exact retrieval
 verification and targeted-hijack audits. See [docs/design.md](docs/design.md)
 for the design, prior art and open questions.
