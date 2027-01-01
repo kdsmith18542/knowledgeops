@@ -1,5 +1,10 @@
 # Security policy
 
+## Supported versions
+
+KnowledgeOps is an early prototype. Security fixes go into the `main` branch.
+There are no published releases yet.
+
 ## Reporting a vulnerability
 
 Please do not report a vulnerability in a public issue, pull request or

@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange)](https://www.rust-lang.org/)
 
 KnowledgeOps is building **Exact Retrieval Certificates** for portable retrieval
 packs: exact integer semantic vectors, Merkle commitments, exact retrieval
@@ -66,9 +67,20 @@ model/tokenizer/config hashes passed on `build`.
 ## Documentation
 
 - [Design](docs/design.md) — Exact Retrieval Certificates, prior art and roadmap
+- [Development](docs/development.md) — layout, build/test, real fixture and repository workflow
 - [History](docs/history.md) — what the former release-check work found and where it lives in Git
 - [Changelog](CHANGELOG.md)
 - [Security](SECURITY.md)
+
+## Limitations
+
+- This is an early prototype; no production security guarantee is claimed.
+- The real fixture is 4 snippets; full-paper audits and benchmarks against Amber,
+  securagenai and ultrafine are still to do.
+- Targeted-hijack/margin-aware audit bounds and compact exact top-k certificates
+  are designed but not yet implemented.
+- DotProof exact recomputation and QuiltMesh lease integration are next steps;
+  the pack prototype itself does not run the embedding model.
 
 ## License
 
