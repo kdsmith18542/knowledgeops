@@ -16,7 +16,8 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 
 - **Implemented:** canonical pack format with model binding, corpus/vector/entry
   Merkle roots and one pack root over the whole pack; verification and Merkle
-  inclusion proofs against a pack root that the checker supplies; top-k by cosine
+  inclusion proofs against a pack root that the checker supplies; publisher signatures
+  over the pack root with Ed25519 and ML-DSA-65 together; top-k by cosine
   similarity, decided exactly with integers, with deterministic tie-break; `verify`, `verify-retrieval`,
   deterministic leaf-sampling `audit`, `audit-retrieval` (returned proofs +
   exact ranking + samples), and `import-dotproof` for DotProof's base64
@@ -101,8 +102,53 @@ root.
 pack received from someone else, get the root from its publisher: a root computed
 from the received file does not show who made it.
 
+A signature can take the place of the root; see [Signed packs](#signed-packs).
+
 Packs in formats 0.1 and 0.2 are refused. See the [changelog](CHANGELOG.md) to
 rebuild one.
+
+### Signed packs
+
+A signature lets a checker rely on a publisher's public key instead of a new root for
+every pack. Each signature has an Ed25519 half and an ML-DSA-65 half, the
+post-quantum signature from FIPS 204, and both must be valid.
+
+The publisher creates a key once, then signs each pack:
+
+```sh
+read -rs KOPS_KEY_PASSWORD && export KOPS_KEY_PASSWORD
+cargo run --quiet -- keygen --out keys --password-env KOPS_KEY_PASSWORD
+cargo run --quiet -- sign --pack /tmp/pack.json --key keys/signing-key.json \
+  --password-env KOPS_KEY_PASSWORD --out /tmp/pack.sig.json
+```
+
+`--password-env` names the environment variable that holds the password, which keeps
+the password out of shell history and process lists. Use a long, random password and
+keep a copy somewhere safe: a lost password cannot be recovered.
+
+- `keys/signing-key.json` is the private key, encrypted under the password. On Linux and
+  macOS only its owner can read it; on Windows it gets the folder's permissions. Keep it
+  out of version control. `keygen --unencrypted` writes it without encryption; `keygen`
+  does nothing unless one of the two is chosen.
+- `keys/public-key.json` is for checkers. They should get it from the publisher, not
+  from the place that supplied the pack or the signature. `keygen` prints its key id,
+  which a checker can compare with the `key_id` in the file.
+
+The checker uses the signature and the public key in place of `--root`:
+
+```sh
+cargo run --quiet -- verify --pack /tmp/pack.json \
+  --signature /tmp/pack.sig.json --trust keys/public-key.json
+```
+
+Every command that takes `--root` takes `--signature` with `--trust` instead. If all
+three are given, the signature must be valid and must cover that root. `keygen` and
+`sign` never replace an existing file.
+
+A valid signature shows that the holder of the private key signed this exact pack. It
+does not show that the vectors are the named model's output for the text, that the text
+is true or when the pack was signed. [Design](docs/design.md#pack-signatures) defines
+the files and the signed bytes.
 
 ### Importing vectors
 
@@ -133,8 +179,10 @@ model/tokenizer/config hashes passed on `build`.
 ## Limitations
 
 - This is an early prototype; no production security guarantee is claimed.
-- A pack root shows that a pack is the one its publisher named. Packs are not
-  signed, so the checker must get the root over a channel it trusts.
+- A pack root or signature is only as trustworthy as the channel that supplied the root
+  or the public key.
+- There is no key rotation or revocation. The ML-DSA-65 library has not been
+  independently audited; see [Security](SECURITY.md#known-limits).
 - The real fixture is 4 snippets; full-paper audits and benchmarks against Amber,
   securagenai and ultrafine are still to do.
 - Targeted-hijack/margin-aware audit bounds and compact exact top-k certificates

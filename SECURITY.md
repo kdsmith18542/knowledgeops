@@ -22,7 +22,7 @@ Certificates; design notes are in [docs/design.md](docs/design.md). Useful
 reports at this stage include:
 
 - cryptographic or protocol weaknesses in pack manifests, Merkle proofs,
-  commitments, exact integer retrieval, sampling audits or claimed-retrieval
+  commitments, pack signatures, key files, exact integer retrieval, sampling audits or claimed-retrieval
   verification
 - tampering, scale or denial-of-service issues in the prototype CLI
 - broken repository checks or CI workflows that could be bypassed
@@ -33,11 +33,28 @@ reports at this stage include:
 - This is an early prototype; no security guarantee or production readiness is
   claimed. It does not yet verify model recomputation receipts for real
   embeddings or implement targeted-hijack audit bounds.
-- Checks are only as trustworthy as the pack root given to them. Packs are not
-  signed, so the checker must get the root from the publisher over a trusted
-  channel, not from the pack or a copy of it.
-- A matching pack root shows which pack was checked, not that its vectors are the
-  named model's output for its text.
+- Checks are only as trustworthy as the pack root or public key given to them. The
+  checker must get it from the publisher over a trusted channel, not from the pack,
+  the signature or a copy of them.
+- A valid signature shows that the holder of the private key signed the pack. Neither a
+  signature nor a matching pack root shows that the vectors are the named model's
+  output for its text.
+- Signatures carry no date, and a publisher's older pack keeps a valid signature. A
+  checker who needs the current version must learn its root from the publisher.
+- Encryption protects a private key file only while it is stored. Anyone who gets the
+  file can guess passwords offline, so a weak password gives little protection.
+  Software running as the same user can read the password from the environment or the
+  key from memory while it is in use. Keys and passwords are wiped from the program's
+  memory after use where possible, but copies can remain, for example in the
+  environment or in swapped memory.
+- A file made with `keygen --unencrypted` has no such protection: anyone who can read it
+  can sign as the publisher. On Windows, private key files get the folder's default
+  permissions.
+- There is no key rotation or revocation. If a private key is exposed, every checker has
+  to be told to stop trusting its public key.
+- ML-DSA-65 comes from the RustCrypto `ml-dsa` crate and Argon2id from its `argon2`
+  crate. Neither is known to have been independently audited. A signature also needs a valid Ed25519 half, so a flaw in one
+  algorithm or library alone is not enough to forge one.
 - DotProof exact-embedding integration, real Qwen3 retrieval packs, QuiltMesh integration
   and performance claims are planned, not completed.
 - Model outputs and retrieved passages are not proof of truthfulness.
