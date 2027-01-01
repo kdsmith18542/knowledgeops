@@ -19,9 +19,13 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
   deterministic leaf-sampling `audit`, `audit-retrieval` (returned proofs +
   exact ranking + samples), and `import-dotproof` for DotProof's base64
   little-endian int32 JSONL output.
-- **Next:** real Qwen3-Embedding pack via the DotProof adapter, targeted-hijack
-  audit bounds, compact exact top-k certificate, QuiltMesh lease integration,
-  benchmarks and WASM packaging.
+- **Verified fixture:** `examples/quiltmesh-pack.json` is a real 4-snippet pack built
+  with DotProof exact Qwen3-Embedding-0.6B vectors (model/config/tokenizer SHA-256
+  pinned); see `examples/quiltmesh-query.json` and `examples/quiltmesh-claimed.json`.
+- **Bounds helpers:** `bounds` command/library for random-leaf detection probability
+  and required sample sizes (`src/bounds.rs`).
+- **Next:** targeted-hijack & margin-aware audit allocation, compact exact top-k
+  certificate, QuiltMesh lease integration, benchmarks and WASM packaging.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -38,6 +42,9 @@ cargo run --quiet -- verify --pack /tmp/pack.json
 cargo run --quiet -- query \
   --pack /tmp/pack.json --query examples/query.json --k 2
 cargo run --quiet -- audit --pack /tmp/pack.json --samples 4 --seed 7
+cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json \
+  --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
+cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confidence 0.95
 ```
 
 Existing DotProof embedding JSONL + text JSONL can be joined with:

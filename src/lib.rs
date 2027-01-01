@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod bounds;
 pub mod dotproof;
 pub mod merkle;
 pub mod pack;

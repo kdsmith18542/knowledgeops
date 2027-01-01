@@ -1,4 +1,5 @@
 use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
+use knowledgeops_pack::bounds::{leaf_detection_probability, required_leaf_samples};
 use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
 use knowledgeops_pack::pack::{
     build_pack, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
@@ -19,7 +20,8 @@ fn usage() -> ! {
   verify-retrieval --pack FILE --query FILE --k N --claimed FILE
   audit --pack FILE --samples N --seed N
   import-dotproof --vectors FILE --texts FILE --out FILE
-  audit-retrieval --pack FILE --query FILE --k N --claimed FILE --samples N --seed N"
+  audit-retrieval --pack FILE --query FILE --k N --claimed FILE --samples N --seed N
+  bounds --entries N --corrupted M --samples K [--confidence 0.95]"
     );
     std::process::exit(2);
 }
@@ -220,6 +222,35 @@ fn main() {
             } else {
                 Err("retrieval audit failed".into())
             }
+        })(),
+        "bounds" => (|| {
+            let entries = required(&args, "--entries")
+                .parse::<usize>()
+                .map_err(|e| format!("--entries: {e}"))?;
+            let corrupted = required(&args, "--corrupted")
+                .parse::<usize>()
+                .map_err(|e| format!("--corrupted: {e}"))?;
+            let samples = arg(&args, "--samples")
+                .map(|s| s.parse::<usize>().map_err(|e| format!("--samples: {e}")))
+                .transpose()?;
+            let confidence = arg(&args, "--confidence")
+                .map(|s| s.parse::<f64>().map_err(|e| format!("--confidence: {e}")))
+                .transpose()?
+                .unwrap_or(0.95);
+            let detection = samples
+                .map(|k| leaf_detection_probability(entries, corrupted, k))
+                .unwrap_or(0.0);
+            let needed = required_leaf_samples(entries, corrupted, confidence);
+            let out = serde_json::json!({
+                "entries": entries,
+                "corrupted": corrupted,
+                "samples": samples,
+                "leaf_detection_probability": detection,
+                "confidence_target": confidence,
+                "required_leaf_samples": needed,
+            });
+            println!("{}", serde_json::to_string_pretty(&out).unwrap());
+            Ok(())
         })(),
         _ => usage(),
     };
