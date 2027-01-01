@@ -27,7 +27,7 @@ out = work / "check"
 def check(suite_file, target, folder):
     command = [knowledgeops, "check", "--old", old, "--new", new, "--suite", suite_file, "--target", target, "--out", folder]
     result = subprocess.run(command, env=environment, capture_output=True, text=True)
-    if result.returncode == 3:
+    if result.returncode not in (0, 1, 2):
         sys.exit(result.stderr)
     return result
 
