@@ -16,6 +16,8 @@ Written and committed before any question was written and before the documents o
 2. Sections of the old version with at least 80 characters are sorted by the SHA-256 of a fixed seed, their path and their first line. The first 30 of the development set and the first 90 of the held-out set are used.
 3. One question is written for each section from the old version alone. It asks for one fact a reader could act on, with the exact quote that answers it. A section that states no such fact is skipped, recorded, and replaced by the next one.
 
+**Added before any question was written or the new version was opened:** about half of the 90 held-out sections are dated test reports under `spikes/`, which rarely change, so there may be too few `outdated` answers. The next 50 held-out sections outside `spikes/` are added. The success rules apply to all 140 together, and the two groups are also reported separately.
+
 ## The right result
 
 For each question, the answer from the old version is checked against the whole new version, before the check is run:
