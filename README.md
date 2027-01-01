@@ -7,7 +7,7 @@ A release check for the documents behind a RAG system. When documents change,
 KnowledgeOps is designed to show which answers the change put at risk, before
 the update goes live.
 
-The planned first version is one command that:
+It is one command that:
 
 1. compares the old and new documents section by section;
 2. re-checks every test label against the new text;
@@ -15,7 +15,7 @@ The planned first version is one command that:
 4. reports lost evidence, outdated evidence and permission leaks;
 5. writes a release record and returns pass, fail or incomplete for CI.
 
-It will not need a server, database, GPU or model provider.
+It does not need a server, database, GPU or model provider.
 
 Other tools already do parts of this. The closest ones, and how KnowledgeOps is
 meant to differ, are in [docs/14-related-work.md](docs/14-related-work.md).
@@ -23,9 +23,9 @@ meant to differ, are in [docs/14-related-work.md](docs/14-related-work.md).
 ## Status
 
 - Current revision: **specification pack 0.2.0** (2026-12-31).
-- **The first version is being built.** So far the command reads two document
-  folders and compares their sections, and the library re-checks test labels. It
-  can't test an application yet. See the
+- **The first version is being built.** The `check` command works, but how many
+  outdated answers it finds on real updates is still being measured. HTML files
+  and confirming changed labels come later. See the
   [MVP backlog](docs/11-mvp-backlog.md).
 - The product name and license are open decisions.
 - Planned stack: .NET 10/C#, plain files for the first version, and PostgreSQL
@@ -38,11 +38,14 @@ You need the [.NET 11 SDK](https://dotnet.microsoft.com/download).
 ```sh
 git clone https://github.com/kdsmith18542/knowledgeops
 cd knowledgeops
-dotnet run --project src/KnowledgeOps.Cli -f net11.0 -- compare --old OLD_DOCS --new NEW_DOCS
+dotnet run --project src/KnowledgeOps.Cli -f net11.0 -- check \
+  --old OLD_DOCS --new NEW_DOCS --suite tests.jsonl --target app.json --out result
 ```
 
-Each section is listed as unchanged, moved, edited, added, removed or unclear.
-Markdown and plain text are read; other files are listed with a reason.
+[Checking an update](docs/checking-an-update.md) shows how to write the tests and
+connect your application. To see only what changed between two folders, use
+`compare --old OLD_DOCS --new NEW_DOCS`. Markdown and plain text are read; other
+files are listed with a reason.
 
 ## Documentation
 
@@ -51,6 +54,7 @@ starting points:
 
 | Document | Purpose |
 | --- | --- |
+| [Checking an update](docs/checking-an-update.md) | How to write tests, connect an application and read the result |
 | [Project charter](docs/00-project-charter.md) | What it is for, and what it is not |
 | [MVP backlog](docs/11-mvp-backlog.md) | What gets built first |
 | [Evaluation](docs/07-mutation-and-evaluation.md) | How tests and findings work |
