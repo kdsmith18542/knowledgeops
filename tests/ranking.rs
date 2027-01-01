@@ -3,7 +3,7 @@
 use knowledgeops_pack::pack::{build_pack, check_consistency, ModelBinding, Pack, RawEntry};
 use knowledgeops_pack::policy::retrieval_margin;
 use knowledgeops_pack::retrieval::{
-    exact_dot, exact_top_k_with_ties, parse_claimed, verify_claimed_retrieval, CosineScore, RANKING,
+    exact_dot, exact_top_k_with_ties, verify_claimed_retrieval, Claim, CosineScore, RANKING,
 };
 use std::cmp::Ordering;
 
@@ -145,9 +145,9 @@ fn pack(vectors: &[(&str, Vec<i32>)]) -> Pack {
 fn try_pack(vectors: &[(&str, Vec<i32>)]) -> Result<Pack, String> {
     let model = ModelBinding {
         name: "test-model".into(),
-        weights_sha256: "w".into(),
-        config_sha256: "c".into(),
-        tokenizer_sha256: "t".into(),
+        weights_sha256: "unspecified".into(),
+        config_sha256: "unspecified".into(),
+        tokenizer_sha256: "unspecified".into(),
         arithmetic: "test".into(),
         activation_bits: 16,
         dimension: vectors[0].1.len(),
@@ -303,20 +303,20 @@ fn claimed_scores_and_ranking_are_checked() {
             "dot": dot, "entry_norm_squared": "25", "query_norm_squared": "4",
         })
     };
-    let check = |claim: serde_json::Value| -> Result<(), String> {
-        let hits = parse_claimed(&claim)?;
-        verify_claimed_retrieval(&pack, &root, &[2, 0], 1, &hits).map_err(|e| e.join("\n"))
+    let check = |ranking: &str, score: serde_json::Value| -> Result<(), String> {
+        let mut claim = serde_json::to_value(Claim::exact(&pack, &[2, 0], 1).unwrap()).unwrap();
+        claim["ranking"] = ranking.into();
+        claim["hits"][0]["score"] = score;
+        let claim = Claim::from_json(claim.to_string().as_bytes())?;
+        verify_claimed_retrieval(&pack, &root, &[2, 0], 1, &claim).map_err(|e| e.join("\n"))
     };
-    let hits = serde_json::json!([{"id": "a", "score": score("6")}]);
-    check(hits.clone()).unwrap();
-    check(serde_json::json!({"ranking": RANKING, "hits": hits})).unwrap();
-    check(serde_json::json!([{"id": "a"}])).unwrap();
+    check(RANKING, score("6")).unwrap();
 
-    let error = check(serde_json::json!({"ranking": "dot-product", "hits": hits})).unwrap_err();
-    assert!(error.contains("not supported"));
-    let error = check(serde_json::json!([{"id": "a", "score": score("7")}])).unwrap_err();
-    assert!(error.contains("expected score"));
-    let error = check(serde_json::json!([{"id": "a", "score": "6"}])).unwrap_err();
+    let error = check("dot-product", score("6")).unwrap_err();
+    assert!(error.contains("ranking: expected"), "{error}");
+    let error = check(RANKING, score("7")).unwrap_err();
+    assert!(error.contains("expected score"), "{error}");
+    let error = check(RANKING, "6".into()).unwrap_err();
     assert!(error.contains("expected an exact cosine score"), "{error}");
 }
 

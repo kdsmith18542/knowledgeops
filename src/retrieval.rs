@@ -1,4 +1,5 @@
-use crate::pack::{verify_pack, Pack, TrustedRoot};
+use crate::merkle::hex;
+use crate::pack::{vector_sha256, verify_pack, Pack, TrustedRoot};
 use crate::wide::U384;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -6,6 +7,8 @@ use std::cmp::Ordering;
 /// The ranking rule: cosine similarity in descending order, decided exactly with
 /// integers, then entry id in ascending byte order. Packs name it in `ranking`.
 pub const RANKING: &str = "cosine-exact/1";
+
+pub const CLAIM_FORMAT: &str = "knowledgeops-retrieval-claim/1";
 
 /// Number of decimal places in [`CosineScore::gap_at_least`].
 const GAP_DECIMALS: usize = 12;
@@ -158,18 +161,68 @@ pub struct ScoredEntry {
     pub tie_beyond_k: bool,
 }
 
+/// One result of a search.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ClaimedHit {
-    pub id: String,
-    #[serde(default)]
-    pub score: Option<CosineScore>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct QueryOutput {
     pub id: String,
     pub source: String,
     pub score: CosineScore,
+}
+
+/// The result of a search, with the pack, query, `k` and ranking it is for. It is
+/// what `query` prints. Nothing in it is trusted: a checker supplies the pack
+/// root, the query and `k`, and every field has to agree with them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Claim {
+    pub format: String,
+    pub pack_root: String,
+    /// Computed from the query vector as an entry's `vector_sha256` is from its own.
+    pub query_vector_sha256: String,
+    pub k: usize,
+    /// The ranking rule, [`RANKING`].
+    pub ranking: String,
+    pub hits: Vec<ClaimedHit>,
+    /// Entries outside the hits whose cosine equals that of the last hit.
+    pub ties_beyond_k: usize,
+}
+
+impl Claim {
+    /// The true result of searching `pack`. Does not authenticate `pack`.
+    pub fn exact(pack: &Pack, query: &[i32], k: usize) -> Result<Self, String> {
+        let (hits, ties_beyond_k) = exact_top_k_with_ties(pack, query, k)?;
+        Ok(Self {
+            format: CLAIM_FORMAT.into(),
+            pack_root: hex(&pack.header().pack_root()),
+            query_vector_sha256: vector_sha256(query),
+            k,
+            ranking: RANKING.into(),
+            hits: hits
+                .into_iter()
+                .map(|hit| ClaimedHit {
+                    id: hit.id,
+                    source: hit.source,
+                    score: hit.score,
+                })
+                .collect(),
+            ties_beyond_k,
+        })
+    }
+
+    /// Read a claim. Missing and unknown fields and other formats are refused.
+    pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
+        let value: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|e| format!("parse claim: {e}"))?;
+        let format = value.get("format").and_then(|format| format.as_str());
+        if format != Some(CLAIM_FORMAT) {
+            return Err(format!(
+                "unsupported claim format: {} (expected {CLAIM_FORMAT}; run the search again with query)",
+                format.unwrap_or("none")
+            ));
+        }
+        serde_json::from_slice(bytes).map_err(|e| format!("parse claim: {e}"))
+    }
 }
 
 pub fn exact_dot(a: &[i32], b: &[i32]) -> Result<i128, String> {
@@ -244,80 +297,70 @@ pub(crate) fn ties_beyond(ranked: &[ScoredEntry], k: usize) -> usize {
     })
 }
 
-/// Read claimed hits from a JSON array of hits or from `query` output. A claim
-/// that names a ranking other than [`RANKING`] is refused.
-pub fn parse_claimed(value: &serde_json::Value) -> Result<Vec<ClaimedHit>, String> {
-    if let Some(ranking) = value.get("ranking") {
-        if ranking.as_str() != Some(RANKING) {
-            return Err(format!(
-                "claimed ranking {ranking} is not supported (expected {RANKING})"
-            ));
-        }
-    }
-    value
-        .get("hits")
-        .and_then(|v| v.as_array())
-        .or_else(|| value.as_array())
-        .ok_or_else(|| "claimed must be a hit array or {\"hits\":[...]}".to_string())?
-        .iter()
-        .map(ClaimedHit::deserialize)
-        .collect::<Result<_, _>>()
-        .map_err(|e| format!("parse claimed hits: {e}"))
-}
-
-pub fn output_hits(hits: &[ScoredEntry]) -> Vec<QueryOutput> {
-    hits.iter()
-        .map(|h| QueryOutput {
-            id: h.id.clone(),
-            source: h.source.clone(),
-            score: h.score,
-        })
-        .collect()
-}
-
-/// Verify `pack` against `trusted`, then compare the claimed hits with the exact
-/// top-k computed from it.
+/// Verify `pack` against `trusted`, then compare `claim` with the exact result of
+/// searching it for `query` and `k`.
 pub fn verify_claimed_retrieval(
     pack: &Pack,
     trusted: &TrustedRoot,
     query: &[i32],
     k: usize,
-    claimed: &[ClaimedHit],
+    claim: &Claim,
 ) -> Result<(), Vec<String>> {
     verify_pack(pack, trusted)?;
-    compare_with_exact_top_k(pack, query, k, claimed)
+    compare_with_exact_top_k(pack, query, k, claim)
 }
 
-/// Compare the claimed hits with the exact top-k. Does not authenticate `pack`.
+/// Compare every field of `claim` with the exact result. Does not authenticate
+/// `pack`.
 pub(crate) fn compare_with_exact_top_k(
     pack: &Pack,
     query: &[i32],
     k: usize,
-    claimed: &[ClaimedHit],
+    claim: &Claim,
 ) -> Result<(), Vec<String>> {
-    let (expected, _) = exact_top_k_with_ties(pack, query, k).map_err(|e| vec![e])?;
+    let exact = Claim::exact(pack, query, k).map_err(|e| vec![e])?;
     let mut errors = Vec::new();
-    if claimed.len() != expected.len() {
-        errors.push(format!(
-            "claimed {} hits, exact top-{k} has {}",
-            claimed.len(),
-            expected.len()
-        ));
+    for (field, want, got) in [
+        ("format", &exact.format, &claim.format),
+        ("pack_root", &exact.pack_root, &claim.pack_root),
+        (
+            "query_vector_sha256",
+            &exact.query_vector_sha256,
+            &claim.query_vector_sha256,
+        ),
+        ("ranking", &exact.ranking, &claim.ranking),
+    ] {
+        if want != got {
+            errors.push(format!("{field}: expected {want}, claimed {got}"));
+        }
     }
-    for (i, (want, got)) in expected.iter().zip(claimed.iter()).enumerate() {
+    for (field, want, got) in [
+        ("k", exact.k, claim.k),
+        ("number of hits", exact.hits.len(), claim.hits.len()),
+        ("ties_beyond_k", exact.ties_beyond_k, claim.ties_beyond_k),
+    ] {
+        if want != got {
+            errors.push(format!("{field}: expected {want}, claimed {got}"));
+        }
+    }
+    for (i, (want, got)) in exact.hits.iter().zip(&claim.hits).enumerate() {
         if want.id != got.id {
             errors.push(format!(
                 "hit {i}: expected id {}, claimed {}",
                 want.id, got.id
             ));
         }
-        if let Some(score) = &got.score {
-            if score != &want.score {
-                errors.push(format!(
-                    "hit {i} {}: expected score {:?}, claimed {:?}",
-                    want.id, want.score, score
-                ));
-            }
+        if want.source != got.source {
+            errors.push(format!(
+                "hit {i} {}: expected source {:?}, claimed {:?}",
+                want.id, want.source, got.source
+            ));
+        }
+        if want.score != got.score {
+            errors.push(format!(
+                "hit {i} {}: expected score {:?}, claimed {:?}",
+                want.id, want.score, got.score
+            ));
         }
     }
     if errors.is_empty() {

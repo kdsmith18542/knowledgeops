@@ -1,33 +1,37 @@
 {
+  "format": "knowledgeops-retrieval-claim/1",
+  "pack_root": "5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5",
+  "query_vector_sha256": "28896533c8fad542dafd53fa0a4aa3bb9d38d2671c446ea1f4891a3d2e51d379",
+  "k": 3,
+  "ranking": "cosine-exact/1",
   "hits": [
     {
       "id": "qm-readme-1",
+      "source": "README.md",
       "score": {
         "dot": "20736144389870",
         "entry_norm_squared": "30500715980068",
         "query_norm_squared": "38312426523373"
-      },
-      "source": "README.md"
+      }
     },
     {
       "id": "qm-license-1",
+      "source": "README.md",
       "score": {
         "dot": "20239649710770",
         "entry_norm_squared": "30885647120365",
         "query_norm_squared": "38312426523373"
-      },
-      "source": "README.md"
+      }
     },
     {
       "id": "qm-embed-1",
+      "source": "docs/design/embedding-models.md",
       "score": {
         "dot": "17248852014710",
         "entry_norm_squared": "25301540827981",
         "query_norm_squared": "38312426523373"
-      },
-      "source": "docs/design/embedding-models.md"
+      }
     }
   ],
-  "ranking": "cosine-exact/1",
   "ties_beyond_k": 0
 }

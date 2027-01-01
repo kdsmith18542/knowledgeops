@@ -10,6 +10,7 @@
 | `tests/recompute.rs` | Recomputed audits, with a stand-in for the model: false vectors, incomplete answers, picks and odds |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
 | `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
+| `tests/refusals.rs` | Malformed packs, claims and command lines that must be refused |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
@@ -34,13 +35,16 @@ cargo test --locked
 `examples/quiltmesh-pack.json` was built with DotProof exact Qwen3-Embedding-0.6B
 vectors; model/config/tokenizer SHA-256 values match DotProof's pinned hashes.
 It is a small 4-snippet fixture, not a claim about retrieval quality on a full
-corpus. The source snippets and query are in `examples/quiltmesh-snippets.jsonl`
-and `examples/quiltmesh-query.json`.
+corpus. The source snippets are in `examples/quiltmesh-snippets.jsonl`. The query is in
+`examples/quiltmesh-query.json` as a vector only. Its text was not recorded, so that vector
+cannot be recomputed.
 
 Its pack root is
 `5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5`.
-When the fixture changes, update this value, the README and `QUILTMESH_ROOT` in
-the test files, and sign the new root with the test-only key in `tests/fixtures/`.
+When the fixture changes, update this value, the README, `QUILTMESH_ROOT` in the test
+files and `ROOT` in `.github/workflows/recompute.yml`, write
+`examples/quiltmesh-claimed.json` again with `query`, and sign the new root with the
+test-only key in `tests/fixtures/`.
 
 `import-dotproof` joins DotProof vector JSONL with text JSONL:
 

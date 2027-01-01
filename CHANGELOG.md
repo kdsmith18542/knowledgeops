@@ -29,6 +29,22 @@
 
 ### Changed
 
+- **Breaking:** `query` writes a claim in the format `knowledgeops-retrieval-claim/1`, which
+  names the pack root, the query vector's hash and `k` besides the ranking and hits.
+  `verify-retrieval`, `audit-retrieval` and `audit-finish` accept only this format and check
+  every field, including each hit's source and `ties_beyond_k`. Previously a false source
+  and a missing score were accepted. Write older claims again with `query`.
+- **Breaking:** verification refuses packs that `build` would not write: packs without
+  entries, with an empty id or with entries out of id order. `build` refuses an empty pack
+  too. Packs made by `build` from at least one entry are not affected by this.
+- **Breaking:** the weights, config and tokenizer hashes must be SHA-256 hashes or
+  `unspecified`. `build` and verification refuse any other text. Rebuild a pack that has
+  other text there; its pack root changes.
+- **Breaking:** every command refuses an option that is unknown, repeated or without a value.
+  Previously most commands ignored them.
+- **Breaking:** in the library, `Claim` replaces `parse_claimed`, `output_hits` and
+  `QueryOutput`. `verify_claimed_retrieval`, `audit_retrieval` and `recompute::finish` take a
+  `Claim`, and the fields of `ClaimedHit` are all required.
 - **Breaking:** the pack format is now `knowledgeops-exact-pack/0.3`. Packs in
   formats 0.1 and 0.2 are refused, and every pack root changes. Rebuild them with
   `build` from the original entries and the same options, or recover the entries from

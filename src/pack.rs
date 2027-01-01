@@ -7,6 +7,8 @@ use std::path::Path;
 
 pub const FORMAT: &str = "knowledgeops-exact-pack/0.3";
 pub const VECTOR_ENCODING: &str = "int32-q16.16";
+/// What a model hash holds when the pack's maker does not state it.
+pub const UNSPECIFIED: &str = "unspecified";
 
 const CORPUS_LEAF_DOMAIN: &str = "knowledgeops:corpus-leaf:v1";
 const VECTOR_LEAF_DOMAIN: &str = "knowledgeops:vector-leaf:v1";
@@ -14,6 +16,8 @@ const ENTRY_LEAF_DOMAIN: &str = "knowledgeops:entry-leaf:v1";
 const MODEL_DOMAIN: &str = "knowledgeops:model-binding:v1";
 const PACK_ROOT_DOMAIN: &str = "knowledgeops:pack-root:v2";
 
+/// The model that made the vectors. Each hash is 64 lowercase hexadecimal digits
+/// or [`UNSPECIFIED`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ModelBinding {
     pub name: String,
@@ -181,6 +185,14 @@ fn vector_bytes(vector: &[i32]) -> Vec<u8> {
     out
 }
 
+/// The hash in an entry's `vector_sha256` and a claim's `query_vector_sha256`.
+pub(crate) fn vector_sha256(vector: &[i32]) -> String {
+    hex(&hash_domain(
+        "knowledgeops:vector-bytes:v1",
+        &[&vector_bytes(vector)],
+    ))
+}
+
 fn corpus_leaf(id: &str, source: &str, text: &str) -> [u8; 32] {
     hash_domain(
         CORPUS_LEAF_DOMAIN,
@@ -225,16 +237,16 @@ pub fn build_pack(
     chunking: String,
     raw: Vec<RawEntry>,
 ) -> Result<Pack, String> {
-    if model.dimension == 0 {
-        return Err("model dimension must be positive".into());
+    if let Some(error) = check_model(&model).into_iter().next() {
+        return Err(error);
     }
-    if model.activation_bits == 0 {
-        return Err("activation bits must be positive".into());
+    if raw.is_empty() {
+        return Err(NO_ENTRIES.into());
     }
     let mut by_id = std::collections::BTreeMap::new();
     for entry in raw {
         if entry.id.is_empty() {
-            return Err("entry id must not be empty".into());
+            return Err(EMPTY_ID.into());
         }
         if entry.vector.len() != model.dimension {
             return Err(format!(
@@ -257,14 +269,13 @@ pub fn build_pack(
         let corpus = corpus_leaf(&raw.id, &raw.source, &raw.text);
         let vector = vector_leaf(&raw.id, &model, &raw.vector);
         let leaf = entry_leaf(corpus, vector);
-        let vb = vector_bytes(&raw.vector);
         entries.push(Entry {
             id: raw.id,
             source: raw.source,
             text_sha256: hex(&crate::merkle::sha256(raw.text.as_bytes())),
             text: raw.text,
+            vector_sha256: vector_sha256(&raw.vector),
             vector: raw.vector,
-            vector_sha256: hex(&hash_domain("knowledgeops:vector-bytes:v1", &[&vb])),
             leaf_sha256: hex(&leaf),
         });
     }
@@ -278,6 +289,32 @@ pub fn build_pack(
         entries,
         roots,
     })
+}
+
+const NO_ENTRIES: &str = "pack has no entries";
+const EMPTY_ID: &str = "entry id is empty";
+
+fn check_model(model: &ModelBinding) -> Vec<String> {
+    let mut errors = Vec::new();
+    if model.dimension == 0 {
+        errors.push("model dimension is zero".into());
+    }
+    if model.activation_bits == 0 {
+        errors.push("model activation_bits is zero".into());
+    }
+    for (field, value) in [
+        ("weights_sha256", &model.weights_sha256),
+        ("config_sha256", &model.config_sha256),
+        ("tokenizer_sha256", &model.tokenizer_sha256),
+    ] {
+        let canonical = parse_hex(value).is_some_and(|hash| hex(&hash) == *value);
+        if !canonical && value != UNSPECIFIED {
+            errors.push(format!(
+                "model {field} is {value:?}, not 64 lowercase hexadecimal digits or {UNSPECIFIED:?}"
+            ));
+        }
+    }
+    errors
 }
 
 /// A zero vector has no direction, so it has no cosine and cannot be ranked.
@@ -305,9 +342,12 @@ fn hash_entry(entry: &Entry, model: &ModelBinding) -> EntryHashes {
     }
 }
 
-/// Check an entry's vector and the hashes stored beside its content.
+/// Check an entry's id, its vector and the hashes stored beside its content.
 fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec<String> {
     let mut errors = Vec::new();
+    if entry.id.is_empty() {
+        errors.push(EMPTY_ID.into());
+    }
     if entry.vector.len() != model.dimension {
         errors.push(format!(
             "entry {}: vector length {} != model dimension {}",
@@ -322,8 +362,7 @@ fn check_entry(entry: &Entry, model: &ModelBinding, hashes: &EntryHashes) -> Vec
     if hex(&crate::merkle::sha256(entry.text.as_bytes())) != entry.text_sha256 {
         errors.push(format!("entry {}: text_sha256 mismatch", entry.id));
     }
-    let vb = vector_bytes(&entry.vector);
-    if hex(&hash_domain("knowledgeops:vector-bytes:v1", &[&vb])) != entry.vector_sha256 {
+    if vector_sha256(&entry.vector) != entry.vector_sha256 {
         errors.push(format!("entry {}: vector_sha256 mismatch", entry.id));
     }
     if hex(&hashes.leaf) != entry.leaf_sha256 {
@@ -367,7 +406,8 @@ pub fn verify_pack(pack: &Pack, trusted: &TrustedRoot) -> Result<(), Vec<String>
     }
 }
 
-/// Check a pack against the hashes stored inside it.
+/// Check a pack against the hashes stored inside it and the rules that
+/// [`build_pack`] follows, including the order of the entries.
 ///
 /// This finds damage and incomplete edits. It is not evidence of authenticity,
 /// because anyone can change a pack and recompute its hashes. Use
@@ -385,11 +425,9 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
             pack.vector_encoding
         ));
     }
-    if pack.model.dimension == 0 {
-        errors.push("model dimension is zero".into());
-    }
-    if pack.model.activation_bits == 0 {
-        errors.push("model activation_bits is zero".into());
+    errors.extend(check_model(&pack.model));
+    if pack.entries.is_empty() {
+        errors.push(NO_ENTRIES.into());
     }
     let mut seen = HashSet::new();
     let mut corpus_leaves = Vec::with_capacity(pack.entries.len());
@@ -404,6 +442,14 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
         corpus_leaves.push(hashes.corpus);
         vector_leaves.push(hashes.vector);
         entry_leaves.push(hashes.leaf);
+    }
+    for pair in pack.entries.windows(2) {
+        if pair[0].id > pair[1].id {
+            errors.push(format!(
+                "entries are not in id order: {} comes before {}",
+                pair[0].id, pair[1].id
+            ));
+        }
     }
     let expected = compute_roots(&pack.entries, &pack.model);
     if pack.roots.entry_count != pack.entries.len() {
@@ -482,6 +528,9 @@ pub fn verify_leaf_proof(
     }
     if header.ranking != RANKING {
         return Err(unsupported_ranking(&header.ranking));
+    }
+    if let Some(error) = check_model(&header.model).into_iter().next() {
+        return Err(error);
     }
     if proof.id != entry.id {
         return Err("proof id does not match entry".into());

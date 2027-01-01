@@ -62,10 +62,10 @@ Implemented:
   one entry and its proof;
 - exact cosine top-k with deterministic id tie-break and tie count (see
   [Ranking](#ranking));
-- `verify` (detects tampered text, vectors, ids and roots, and packs that do not
-  match the trusted root);
-- `verify-retrieval` (checks a claimed top-k against exact recomputation from
-  the pack);
+- `verify` (detects tampered text, vectors, ids and roots, packs that do not match the
+  trusted root, and packs that break the [pack rules](#pack-rules));
+- `verify-retrieval` (checks every field of a [claimed result](#claimed-results) against
+  exact recomputation from the pack);
 - `audit` (hashes and Merkle proofs of sampled entries) and `audit-retrieval`
   (returned proofs + exact ranking + leaf samples), which do not recompute vectors;
 - `audit-start` and `audit-finish`, which compare vectors recomputed by DotProof with
@@ -86,6 +86,20 @@ Not yet implemented:
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
 - WebAssembly/MCP packaging.
+
+## Pack rules
+
+`build` and verification enforce the same rules:
+
+- a pack has at least one entry;
+- every id is non-empty and unique, and entries are in ascending byte order of their ids;
+- every vector has the model's dimension and is not all zeros;
+- the weights, config and tokenizer hashes are each 64 lowercase hexadecimal digits, or
+  `unspecified` if the maker does not state them. `build` also accepts uppercase digits and
+  writes them in lowercase.
+
+An inclusion proof covers one entry, so `verify_leaf_proof` cannot check the order or
+uniqueness of ids.
 
 ## Pack root
 
@@ -192,7 +206,7 @@ a raw dot product favors longer ones.
 
 **Where it is recorded.** The pack header names the rule in `ranking`, and the pack
 root covers it, so a checker who has the root also knows how results must be ranked.
-A claimed result can name it too; a claim that names another rule is refused.
+A claimed result names it too, and a claim that names another rule is refused.
 
 **Score.** The square root in a cosine is usually irrational, so a score is the three
 integers that define it, each written in JSON as a decimal string:
@@ -223,6 +237,25 @@ a tie or a very small gap; `ties_beyond_k` tells them apart.
 **Zero vectors.** A zero vector has no direction and no cosine. `build` refuses an
 all-zero entry, verification refuses a pack that contains one, and ranking refuses an
 all-zero query.
+
+## Claimed results
+
+`query` writes a claim, and a checker compares it with the exact result. It is one JSON
+object; missing and unknown fields and other formats are refused.
+
+| Field | Contents |
+| --- | --- |
+| `format` | `knowledgeops-retrieval-claim/1` |
+| `pack_root` | the root of the searched pack, 64 hexadecimal digits |
+| `query_vector_sha256` | `hash_domain` under `knowledgeops:vector-bytes:v1` of the query vector as little-endian int32, the same as an entry's `vector_sha256` |
+| `k` | how many results were asked for |
+| `ranking` | `cosine-exact/1` |
+| `hits` | `id`, `source` and `score` of each result, in ranking order |
+| `ties_beyond_k` | how many entries outside the hits have the same cosine as the last one |
+
+The checker supplies the pack root, the query and `k`. Every field of the claim must equal
+what the checker computes from them, so a claim for another pack, query or `k` is refused
+even when its hits would be the same. A claim is not signed and does not show who made it.
 
 ## Recomputed audits
 
