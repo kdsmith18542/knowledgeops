@@ -31,14 +31,22 @@ reports at this stage include:
 ## Known limits
 
 - This is an early prototype; no security guarantee or production readiness is
-  claimed. It does not yet verify model recomputation receipts for real
-  embeddings or implement targeted-hijack audit bounds.
+  claimed.
+- A recomputed audit trusts whoever ran DotProof. Answers copied from the pack would pass,
+  so never accept them from the pack's maker.
+- A recomputed audit shows nothing about entries it did not pick. The reported chance
+  assumes a random seed drawn after the pack was fixed. It does not hold for a seed
+  given with `--seed` that the maker could know, or when audits are repeated and only one is
+  shown.
+- `audit` and `audit-retrieval` recheck what `verify` and `verify-retrieval` check. They do
+  not recompute vectors, and their `--seed` defaults to a fixed value.
+- DotProof ignores text past 2,048 tokens, so a recomputed vector says nothing about it.
 - Checks are only as trustworthy as the pack root or public key given to them. The
   checker must get it from the publisher over a trusted channel, not from the pack,
   the signature or a copy of them.
 - A valid signature shows that the holder of the private key signed the pack. Neither a
   signature nor a matching pack root shows that the vectors are the named model's
-  output for its text.
+  output for its text; only a recomputed audit does, for the entries it picks.
 - Signatures carry no date, and a publisher's older pack keeps a valid signature. A
   checker who needs the current version must learn its root from the publisher.
 - Encryption protects a private key file only while it is stored. Anyone who gets the
@@ -55,7 +63,8 @@ reports at this stage include:
 - ML-DSA-65 comes from the RustCrypto `ml-dsa` crate and Argon2id from its `argon2`
   crate. Neither is known to have been independently audited. A signature also needs a valid Ed25519 half, so a flaw in one
   algorithm or library alone is not enough to forge one.
-- DotProof exact-embedding integration, real Qwen3 retrieval packs, QuiltMesh integration
-  and performance claims are planned, not completed.
+- The vectors in the QuiltMesh example have not been recomputed independently.
+- Larger Qwen3 retrieval packs, QuiltMesh integration and performance claims are planned,
+  not completed.
 - Model outputs and retrieved passages are not proof of truthfulness.
 - The project is not a DLP system or secure enclave.

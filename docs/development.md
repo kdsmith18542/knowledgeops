@@ -7,6 +7,7 @@
 | `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, exact integer retrieval, audits, DotProof adapter and bounds |
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
+| `tests/recompute.rs` | Recomputed audits, with a stand-in for the model: false vectors, incomplete answers, picks and odds |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
 | `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/cli.rs` | `kops-pack` command tests |
@@ -52,6 +53,28 @@ cargo run --quiet -- build --entries entries.jsonl --out pack.json \
   --tokenizer-sha256 def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a \
   --arithmetic dotproof-int/3 --activation-bits 16 --dimension 1024 --chunking manual-snippets-v1
 ```
+
+The vectors in this fixture have not been recomputed independently. Tests that use it with
+`audit-finish` answer with the vectors stored in the pack, so they check the file exchange
+and not the vectors.
+
+## Recomputing with DotProof
+
+The tests need neither .NET nor the model. A real audit needs both:
+
+1. Clone [DotProof](https://github.com/kdsmith18542/dotproof) and install the .NET 11 SDK.
+2. Download `config.json`, `tokenizer.json` and `model.safetensors` of
+   [Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) at revision
+   `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3` into one folder outside this repository.
+   `DotProof.Embed` checks all three by SHA-256.
+3. Follow [Recomputed audits](../README.md#recomputed-audits) in the README. For the
+   fixture, `--samples 4` recomputes every entry.
+
+DotProof reports 24 to 29 seconds for 20 passages of 250 tokens on four CPU threads, without
+the time to load the model; older CPUs are slower.
+
+The hashes and settings in `src/recompute.rs` are those of `DotProof.Embed`. If DotProof
+changes its model or arithmetic, update them there.
 
 ## Signatures
 

@@ -10,6 +10,9 @@ pub struct AuditReport {
     /// The pack is consistent and matches `trusted_root`.
     pub pack_valid: bool,
     pub entry_count: usize,
+    /// Always false: this audit checks hashes and proofs, not embeddings. See
+    /// [`crate::recompute`].
+    pub vectors_recomputed: bool,
     pub sample_size: usize,
     pub sampled_ids: Vec<String>,
     pub all_proofs_ok: bool,
@@ -26,6 +29,9 @@ pub struct RetrievalAuditReport {
     pub ranking: String,
     pub claimed_matches_exact_top_k: bool,
     pub returned_proofs_ok: bool,
+    /// Always false: this audit checks hashes and proofs, not embeddings. See
+    /// [`crate::recompute`].
+    pub vectors_recomputed: bool,
     pub sample_size: usize,
     pub sampled_ids: Vec<String>,
     pub all_proofs_ok: bool,
@@ -63,7 +69,7 @@ fn prove_and_verify(pack: &Pack, trusted: &TrustedRoot, id: &str) -> Result<(), 
     verify_leaf_proof(&pack.header(), trusted, entry, &proof)
 }
 
-/// Amber-style random-leaf audit. Verifies the pack against the trusted root,
+/// Amber-style random-leaf hash audit. Verifies the pack against the trusted root,
 /// then checks the content, vector and inclusion proof of each sampled entry.
 pub fn audit_leaf_sample(
     pack: &Pack,
@@ -84,6 +90,7 @@ pub fn audit_leaf_sample(
             trusted_root: trusted.to_hex(),
             pack_valid,
             entry_count: pack.entries.len(),
+            vectors_recomputed: false,
             sample_size: 0,
             sampled_ids: vec![],
             all_proofs_ok: errors.is_empty(),
@@ -108,6 +115,7 @@ pub fn audit_leaf_sample(
         trusted_root: trusted.to_hex(),
         pack_valid,
         entry_count: pack.entries.len(),
+        vectors_recomputed: false,
         sample_size: ids.len(),
         sampled_ids: ids,
         all_proofs_ok: all_ok && errors.is_empty(),
@@ -118,7 +126,6 @@ pub fn audit_leaf_sample(
 /// Query-time audit: verify the pack against the trusted root, every returned id
 /// and score against exact top-k, and inclusion proofs for the returned entries,
 /// then add leaf samples.
-/// This is the first concrete form of returned-passage + boundary auditing.
 pub fn audit_retrieval(
     pack: &Pack,
     trusted: &TrustedRoot,
@@ -168,6 +175,7 @@ pub fn audit_retrieval(
         ranking: RANKING.into(),
         claimed_matches_exact_top_k,
         returned_proofs_ok,
+        vectors_recomputed: false,
         sample_size: sample_report.sample_size,
         sampled_ids: sample_report.sampled_ids,
         all_proofs_ok: all_ok,

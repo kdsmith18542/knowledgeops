@@ -37,11 +37,9 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
    ranking with integers, deterministic tie-breaking and verifiable top-k results. Returned
    passages and boundary candidates are checked against the committed vectors;
    compact authenticated indexing/pruning certificates are a design goal.
-3. **Targeted-hijack audits.** Random-leaf sampling (attributed to prior work)
-   plus verification of returned top-k and margin-boundary passages, with
-   verifier nonces and margin-aware allocation. The new result to establish is a
-   detection bound for single-leaf/query-targeted hijack under a recomputation
-   budget.
+3. **Recomputed audits.** Random-leaf sampling (attributed to prior work)
+   plus recomputation of the returned top-k and the passages just outside it, with
+   picks drawn by the verifier. See [Recomputed audits](#recomputed-audits).
 4. **First integration:** QuiltMesh donor embedding spot checks, replacing the
    current 0.999 cosine tolerance with exact verification on sampled leases.
 
@@ -68,8 +66,10 @@ Implemented:
   match the trusted root);
 - `verify-retrieval` (checks a claimed top-k against exact recomputation from
   the pack);
-- deterministic leaf-sampling `audit` with Merkle proofs for sampled entries;
-- `audit-retrieval` (returned proofs + exact ranking + leaf samples);
+- `audit` (hashes and Merkle proofs of sampled entries) and `audit-retrieval`
+  (returned proofs + exact ranking + leaf samples), which do not recompute vectors;
+- `audit-start` and `audit-finish`, which compare vectors recomputed by DotProof with
+  the pack (see [Recomputed audits](#recomputed-audits));
 - `import-dotproof` adapter (joins DotProof base64 little-endian int32 vector
   JSONL with text JSONL into pack entries);
 - real 4-snippet QuiltMesh pack with DotProof exact Qwen3-Embedding-0.6B vectors
@@ -81,8 +81,6 @@ Implemented:
 
 Not yet implemented:
 
-- targeted-hijack detection bound/margin-aware allocation theorem (initial
-  `audit-plan` policy is implemented; formal guarantee remains to establish);
 - compact exact top-k certificate with authenticated bounds (check
   authenticated-NN prior art before claiming novelty);
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
@@ -225,6 +223,86 @@ a tie or a very small gap; `ties_beyond_k` tells them apart.
 **Zero vectors.** A zero vector has no direction and no cosine. `build` refuses an
 all-zero entry, verification refuses a pack that contains one, and ranking refuses an
 all-zero query.
+
+## Recomputed audits
+
+Source: `src/recompute.rs`. The checker picks entries, DotProof embeds their texts, and the
+results are compared with the pack.
+
+**Exchange through files.** `audit-start` writes `challenge.json` and `texts.jsonl`,
+`DotProof.Embed` turns the texts into vectors, and `audit-finish` compares them.
+KnowledgeOps never starts another program, and the two steps can run on different machines.
+`texts.jsonl` has one object per line with `id` and `text`; the answers are
+`DotProof.Embed`'s own output, `id`, `tokens` and `vector`.
+
+**Challenge.** One JSON object; missing and unknown fields are refused.
+
+| Field | Contents |
+| --- | --- |
+| `format` | `knowledgeops-audit-challenge/1` |
+| `pack_root` | the trusted root, 64 hexadecimal digits |
+| `seed` | 32 bytes, 64 hexadecimal digits |
+| `seed_source` | `system`, drawn from the operating system for this audit, or `supplied` |
+| `samples` | how many random entries were asked for |
+| `search` | `null`, or `query_sha256`, `k` and `boundary` |
+
+`query_sha256` is `hash_domain` under `knowledgeops:audit-query:v1` of the query vector as
+little-endian int32, followed by the query text in UTF-8 if there is one.
+
+**Picks.** For a search, the exact top `k` and the next `boundary` entries are always
+picked. Every other entry is a candidate for the random part. A candidate's rank is
+`hash_domain` under `knowledgeops:audit-pick:v1` of the seed (32 bytes), the pack root (32
+bytes) and the entry's position in the pack (unsigned 64-bit little-endian). The `samples`
+candidates with the smallest hashes are picked, so under a random seed every set of that
+size is equally likely. `audit-finish` derives the picks again and takes nothing about them
+from the challenge except these inputs. The report contains the challenge, so a third party
+with the pack, and the query for a search, can replay them.
+
+**Unpredictability.** The maker fixes every vector when the root is published. A seed drawn
+afterwards is unknown to the maker, so the choice of which entry to falsify cannot depend
+on it. A seed known in advance lets the maker falsify entries that will not be picked. The
+report shows which seed was used and not when or how it was drawn: a third party who does
+not trust the checker should run a new audit.
+
+**Binding.** The pack is verified against the trusted root, which covers the texts, the
+vectors and the model hashes. The pack must name exactly the weights, config and tokenizer
+hashes, arithmetic, activation bits and dimension that `DotProof.Embed` uses; it checks its
+model files against the same hashes. The model's `name` is a label and is not compared.
+Each exchange id starts with 16 hexadecimal digits of a hash of the pack root, model
+binding, seed, sample count and search, so answers to another challenge do not match.
+
+**Verdict.** `passed` needs exactly one answer for every pick, each equal to the stored
+vector in all 1,024 integers, and for a search also the right claimed ranking. Any different
+vector or a wrong ranking is `failed`. Missing, repeated or unexpected answers without a
+difference are `incomplete`. A challenge that picks nothing is refused.
+
+**Query.** A wrong query vector changes which entries are returned. When the query file has
+the text, its vector is recomputed like an entry's. Without it the vector is taken as given
+and the report says so.
+
+**Detection.** Let `m` of the `n` candidates have wrong vectors and let `s` be picked. The
+chance that the random part finds at least one is `1 - C(n-m, s) / C(n, s)`, which is `s / n`
+for `m = 1`. The report gives the value for `m = 1`, and `bounds` gives the others. The
+formula assumes a random seed drawn after the pack was fixed and a single audit; a checker
+who repeats audits and shows one of them breaks the second assumption. The returned and
+boundary entries are not counted, because they are found with certainty and say nothing
+about the rest.
+
+A falsified entry that is returned is always found. One that is moved out of the results is
+found only if it stays within `boundary` places of them or is picked at random.
+
+**The margin plays no part in the picks.** A small margin means that a small error could
+change the result, but a maker can change a vector by any amount, so the margin does not
+show where a falsified entry is. `margin` and `audit-plan` report it for information.
+
+**What a pass does not show.**
+
+- That DotProof produced the answers. Whoever supplies them could copy the vectors from the
+  pack, so the checker has to run DotProof or trust whoever did.
+- That entries outside the picks are right.
+- Anything about text past DotProof's limit of 2,048 tokens, which has no effect on the
+  vector. `texts_at_token_limit` lists entries that reach it.
+- That texts are true, complete or well chosen, or that the named model is a good one.
 
 ## Quick start
 

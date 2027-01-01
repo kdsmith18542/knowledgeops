@@ -6,7 +6,7 @@
 
 KnowledgeOps is building **Exact Retrieval Certificates** for portable retrieval
 packs: exact integer semantic vectors, Merkle commitments, exact retrieval
-verification and targeted-hijack audits. See [docs/design.md](docs/design.md)
+verification and audits that recompute embeddings. See [docs/design.md](docs/design.md)
 for the design, prior art and open questions.
 
 This is an early Rust prototype. It is not production-ready. The former
@@ -18,20 +18,23 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
   Merkle roots and one pack root over the whole pack; verification and Merkle
   inclusion proofs against a pack root that the checker supplies; publisher signatures
   over the pack root with Ed25519 and ML-DSA-65 together; top-k by cosine
-  similarity, decided exactly with integers, with deterministic tie-break; `verify`, `verify-retrieval`,
-  deterministic leaf-sampling `audit`, `audit-retrieval` (returned proofs +
-  exact ranking + samples), and `import-dotproof` for DotProof's base64
-  little-endian int32 JSONL output.
-- **Verified fixture:** `examples/quiltmesh-pack.json` is a real 4-snippet pack built
+  similarity, decided exactly with integers, with deterministic tie-break; `verify`,
+  `verify-retrieval`, `audit` and `audit-retrieval`, which check hashes, proofs and
+  ranking; and `import-dotproof` for DotProof's base64 little-endian int32 JSONL output.
+- **Recomputed audits:** `audit-start` picks entries at random and writes their texts for
+  DotProof, and `audit-finish` compares the recomputed vectors with the pack exactly
+  (`src/recompute.rs`).
+- **Real fixture:** `examples/quiltmesh-pack.json` is a 4-snippet pack built
   with DotProof exact Qwen3-Embedding-0.6B vectors (model/config/tokenizer SHA-256
   pinned); see `examples/quiltmesh-query.json` and `examples/quiltmesh-claimed.json`.
+  Its vectors have not yet been checked with a recomputed audit.
 - **Bounds helpers:** `bounds` command/library for random-leaf detection probability
   and required sample sizes (`src/bounds.rs`).
-- **Margin-aware audit planning:** `margin` and `audit-plan` commands/library compute
-  the exact top-k boundary margin and select returned, boundary and sampled targets
+- **Margins and audit plans:** `margin` computes the exact top-k boundary margin, and
+  `audit-plan` previews the returned, boundary and random parts of a search audit
   (`src/policy.rs`).
-- **Next:** targeted-hijack & margin-aware audit allocation, compact exact top-k
-  certificate, QuiltMesh lease integration, benchmarks and WASM packaging.
+- **Next:** compact exact top-k certificate, QuiltMesh lease integration, benchmarks
+  and WASM packaging.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -150,6 +153,56 @@ does not show that the vectors are the named model's output for the text, that t
 is true or when the pack was signed. [Design](docs/design.md#pack-signatures) defines
 the files and the signed bytes.
 
+### Recomputed audits
+
+A root or signature identifies a pack. It does not show that the pack's vectors are what
+the named model gives for its texts. To check that, recompute some of them:
+
+```sh
+# 1. Pick 20 random entries of a pack you have a root (or signature and key) for.
+cargo run --quiet -- audit-start --pack pack.json --root "$ROOT" --samples 20 --out audit
+
+# 2. Embed their texts yourself, in a checkout of DotProof.
+dotnet run -c Release --project tools/DotProof.Embed -- \
+  --model-dir models/qwen3-embedding-0.6b \
+  --texts /path/to/audit/texts.jsonl --out /path/to/audit/vectors.jsonl
+
+# 3. Compare. Every number must be equal; there is no tolerance.
+cargo run --quiet -- audit-finish --pack pack.json --root "$ROOT" \
+  --challenge audit/challenge.json --vectors audit/vectors.jsonl
+```
+
+To audit a search result, add `--query query.json --k 3` to `audit-start`, and
+`--query query.json --claimed claimed.json` to `audit-finish`. The audit then recomputes
+all returned entries, the two ranked just after them (`--boundary` changes the number) and
+`--samples` random others, and checks the claimed ranking. If the query file is
+`{"text": "...", "vector": [...]}`, where `text` is exactly what the model was given, including
+any instruction prefix, the query's own vector is recomputed too. Otherwise the report says
+`"query": "not-recomputed"`.
+
+`audit-finish` prints a report and exits with an error unless its `verdict` is `passed`:
+
+| Verdict | Meaning |
+| --- | --- |
+| `passed` | every picked entry was recomputed and is equal, and the claimed ranking is right |
+| `failed` | a vector differs or the claimed ranking is wrong |
+| `incomplete` | an answer is missing, repeated or unexpected, so the audit shows nothing |
+
+**Odds.** `chance_to_catch_one_bad_entry` covers the random picks alone: with `s` picks
+from `n` entries it is `s / n` for a single bad entry. 20 picks from 1,000 entries find one
+bad entry 2% of the time. For more bad entries use
+`bounds --entries n --corrupted m --samples s`.
+
+**Who is trusted.** Run DotProof yourself, or trust whoever runs it: the answers could
+otherwise be copied from the pack. Start the audit after you have the root, and let the tool
+draw the seed. `--seed` repeats an earlier audit's picks and is useful for tests; it gives no
+protection against a maker who knew or guessed it, so the report then states no odds.
+
+`audit-start` refuses a pack whose model hashes, arithmetic, activation bits or dimension
+are not those of `DotProof.Embed`. [Development](docs/development.md#recomputing-with-dotproof)
+says how to set up DotProof, and [Design](docs/design.md#recomputed-audits) defines the
+files and the picks.
+
 ### Importing vectors
 
 Existing DotProof embedding JSONL + text JSONL can be joined with:
@@ -185,10 +238,10 @@ model/tokenizer/config hashes passed on `build`.
   independently audited; see [Security](SECURITY.md#known-limits).
 - The real fixture is 4 snippets; full-paper audits and benchmarks against Amber,
   securagenai and ultrafine are still to do.
-- Targeted-hijack/margin-aware audit bounds and compact exact top-k certificates
-  are designed but not yet implemented.
-- DotProof exact recomputation and QuiltMesh lease integration are next steps;
-  the pack prototype itself does not run the embedding model.
+- KnowledgeOps does not run the embedding model. A recomputed audit is only as
+  trustworthy as whoever ran DotProof, and it shows nothing about entries it did not pick.
+- `audit` and `audit-retrieval` check hashes, not embeddings.
+- Compact exact top-k certificates and QuiltMesh lease integration are not implemented.
 
 ## License
 

@@ -1,12 +1,15 @@
 use knowledgeops_pack::audit::{audit_leaf_sample, audit_retrieval};
 use knowledgeops_pack::bounds::{leaf_detection_probability, required_leaf_samples};
 use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
-use knowledgeops_pack::merkle::hex;
+use knowledgeops_pack::merkle::{hex, parse_hex};
 use knowledgeops_pack::pack::{
     build_pack, check_consistency, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
     TrustedRoot,
 };
 use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
+use knowledgeops_pack::recompute::{
+    finish, fresh_seed, start, Challenge, Query, Search, SeedSource, Verdict,
+};
 use knowledgeops_pack::retrieval::{
     exact_top_k_with_ties, output_hits, parse_claimed, verify_claimed_retrieval, ClaimedHit,
     RANKING,
@@ -29,6 +32,8 @@ fn usage() -> ! {
   query --pack FILE --root HEX --query FILE --k N
   verify-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE
   audit --pack FILE --root HEX --samples N --seed N
+  audit-start --pack FILE --root HEX --samples N --out DIR [--query FILE --k N [--boundary N]] [--seed HEX]
+  audit-finish --pack FILE --root HEX --challenge FILE --vectors FILE [--query FILE --claimed FILE]
   import-dotproof --vectors FILE --texts FILE --out FILE
   audit-retrieval --pack FILE --root HEX --query FILE --k N --claimed FILE --samples N --seed N
   bounds --entries N --corrupted M --samples K [--confidence 0.95]
@@ -39,6 +44,8 @@ fn usage() -> ! {
 For a signed pack, give --signature FILE --trust FILE in place of --root HEX, or as
 well as it. --trust is the publisher's public key, obtained from the publisher and
 not from the source of the pack or signature.
+audit-start picks entries and writes their texts for DotProof.Embed; audit-finish
+compares the vectors it computed with the pack. audit and audit-retrieval check hashes only.
 --password-env names the environment variable that holds the private key's password."
     );
     std::process::exit(2);
@@ -228,7 +235,13 @@ fn sign(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_query(path: &PathBuf) -> Result<Vec<i32>, String> {
+fn parse_query(path: &Path) -> Result<Vec<i32>, String> {
+    read_query(path).map(|query| query.vector)
+}
+
+/// A query file is an array of integers, or an object with `vector` and the
+/// `text` that was embedded.
+fn read_query(path: &Path) -> Result<Query, String> {
     let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| format!("parse query: {e}"))?;
@@ -237,14 +250,150 @@ fn parse_query(path: &PathBuf) -> Result<Vec<i32>, String> {
         .and_then(|v| v.as_array())
         .or_else(|| value.as_array())
         .ok_or_else(|| "query must be an int array or {\"vector\":[...]}".to_string())?;
-    array
+    let vector = array
         .iter()
         .map(|v| {
             v.as_i64()
                 .and_then(|n| i32::try_from(n).ok())
                 .ok_or_else(|| "query values must be int32".to_string())
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    let text = match value.get("text") {
+        None => None,
+        Some(serde_json::Value::String(text)) => Some(text.clone()),
+        Some(_) => return Err("query text must be a string".into()),
+    };
+    Ok(Query { vector, text })
+}
+
+/// Refuse arguments that are misspelled, repeated or without a value, so that no
+/// part of an audit is dropped by mistake.
+fn known_options(args: &[String], names: &[&str]) {
+    let mut seen = Vec::new();
+    for pair in args[2..].chunks(2) {
+        let name = pair[0].as_str();
+        if !names.contains(&name) || seen.contains(&name) || pair.len() != 2 {
+            eprintln!("unknown, repeated or incomplete option: {name}");
+            usage();
+        }
+        seen.push(name);
+    }
+}
+
+fn number(name: &str, value: &str) -> Result<usize, String> {
+    value.parse().map_err(|e| format!("{name}: {e}"))
+}
+
+fn audit_start(args: &[String]) -> Result<(), String> {
+    known_options(
+        args,
+        &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--samples",
+            "--out",
+            "--query",
+            "--k",
+            "--boundary",
+            "--seed",
+        ],
+    );
+    let trusted = trusted_root(args)?;
+    let pack = load_pack(Path::new(&required(args, "--pack")))?;
+    let samples = number("--samples", &required(args, "--samples"))?;
+    let dir = PathBuf::from(required(args, "--out"));
+    let query = arg(args, "--query")
+        .map(|path| read_query(Path::new(&path)))
+        .transpose()?;
+    let search = match (&query, arg(args, "--k"), arg(args, "--boundary")) {
+        (Some(query), Some(k), boundary) => Some(Search {
+            query,
+            k: number("--k", &k)?,
+            boundary: boundary.map_or(Ok(2), |b| number("--boundary", &b))?,
+        }),
+        (None, None, None) => None,
+        _ => {
+            eprintln!("--query and --k must be given together; --boundary needs both");
+            usage();
+        }
+    };
+    let (seed, source) = match arg(args, "--seed") {
+        Some(seed) => (
+            parse_hex(&seed).ok_or("--seed must be 64 hexadecimal digits")?,
+            SeedSource::Supplied,
+        ),
+        None => (fresh_seed()?, SeedSource::System),
+    };
+    let challenge = start(&pack, &trusted, search, samples, seed, source)?;
+    let texts = challenge.texts_jsonl(&pack, &trusted, query.as_ref())?;
+    let (challenge_path, texts_path) = (dir.join("challenge.json"), dir.join("texts.jsonl"));
+    for path in [&challenge_path, &texts_path] {
+        if path.symlink_metadata().is_ok() {
+            return Err(format!("{} already exists", path.display()));
+        }
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    write_new(&challenge_path, challenge.to_json().as_bytes(), false)?;
+    write_new(&texts_path, texts.as_bytes(), false)?;
+    println!("challenge: {}", challenge_path.display());
+    println!(
+        "texts to embed: {} in {}",
+        texts.lines().count(),
+        texts_path.display()
+    );
+    if source == SeedSource::Supplied {
+        eprintln!(
+            "note: a supplied seed repeats an audit; it does not surprise a maker who knew it"
+        );
+    }
+    if query.is_some_and(|q| q.text.is_none()) {
+        eprintln!("note: the query file has no text, so the query's own vector is not recomputed");
+    }
+    Ok(())
+}
+
+fn audit_finish(args: &[String]) -> Result<(), String> {
+    known_options(
+        args,
+        &[
+            "--pack",
+            "--root",
+            "--signature",
+            "--trust",
+            "--challenge",
+            "--vectors",
+            "--query",
+            "--claimed",
+        ],
+    );
+    let trusted = trusted_root(args)?;
+    let pack = load_pack(Path::new(&required(args, "--pack")))?;
+    let challenge = Challenge::from_json(&read_file(Path::new(&required(args, "--challenge")))?)?;
+    let vectors = PathBuf::from(required(args, "--vectors"));
+    let vectors =
+        fs::read_to_string(&vectors).map_err(|e| format!("read {}: {e}", vectors.display()))?;
+    let query = arg(args, "--query")
+        .map(|path| read_query(Path::new(&path)))
+        .transpose()?;
+    let claimed = arg(args, "--claimed")
+        .map(|path| read_claimed(&PathBuf::from(path)))
+        .transpose()?;
+    let report = finish(
+        &pack,
+        &trusted,
+        &challenge,
+        query.as_ref(),
+        claimed.as_deref(),
+        &vectors,
+    )?;
+    println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    match report.verdict {
+        Verdict::Passed => Ok(()),
+        Verdict::Failed => Err("audit failed".into()),
+        Verdict::Incomplete => Err("audit incomplete: it does not show a pass".into()),
+    }
 }
 
 fn read_claimed(path: &PathBuf) -> Result<Vec<ClaimedHit>, String> {
@@ -380,6 +529,8 @@ fn main() {
                 Err("audit failed".into())
             }
         })(),
+        "audit-start" => audit_start(&args),
+        "audit-finish" => audit_finish(&args),
         "import-dotproof" => (|| {
             let vectors_path = PathBuf::from(required(&args, "--vectors"));
             let texts_path = PathBuf::from(required(&args, "--texts"));

@@ -222,6 +222,12 @@ fn margin_and_audit_plan_expose_boundary_risk() {
     assert_eq!(plan.boundary, vec!["c"]);
     assert_eq!(plan.all_targets.len(), 4);
     assert_eq!(plan.margin_at_least, margin.margin_at_least);
+    assert_eq!(plan.random_population, 1);
+    assert_eq!(plan.chance_samples_include_one_bad_entry, Some(1.0));
+    let plan = plan_retrieval_audit(&pack, &query, 1, 1, 1, 7).unwrap();
+    assert_eq!(plan.chance_samples_include_one_bad_entry, Some(0.5));
+    let plan = plan_retrieval_audit(&pack, &query, 4, 1, 1, 7).unwrap();
+    assert_eq!(plan.chance_samples_include_one_bad_entry, None);
 
     let tied = retrieval_margin(&pack, &query, 1).unwrap();
     assert_eq!(tied.margin_at_least.as_deref(), Some("0.000000000000"));
