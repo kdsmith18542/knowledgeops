@@ -1,0 +1,23 @@
+{
+  "schema_version": "0.1.0",
+  "release_id": "rel_example",
+  "project_id": "proj_example",
+  "created_at": "2026-12-31T00:00:00Z",
+  "inputs": {
+    "source_revision_ids": ["srev_example"],
+    "compiler_manifest_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
+    "evidence_set_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
+    "index_artifacts": ["idx_example"],
+    "retrieval_policy_id": "pol_hybrid_v1",
+    "evaluation_suite_ids": ["suite_baseline_v1"]
+  },
+  "software": { "platform_version": "0.1.0", "schema_version": "0.1.0" },
+  "results": {
+    "hard_gates": "passed",
+    "quality_gates": "pending",
+    "operational_gates": "pending"
+  },
+  "reproducibility": "procedurally_reproducible",
+  "status": "candidate",
+  "limitations": []
+}

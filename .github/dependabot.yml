@@ -1,0 +1,14 @@
+# Keeps GitHub Actions pinned to full commit SHAs current. Dependabot groups
+# weekly updates into one pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"

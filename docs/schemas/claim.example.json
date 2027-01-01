@@ -1,0 +1,16 @@
+{
+  "schema_version": "0.1.0",
+  "claim_id": "clm_example",
+  "project_id": "proj_example",
+  "subject": { "type": "product", "id": "product-x" },
+  "predicate": "maximum_operating_temperature",
+  "object": { "type": "quantity", "value": 95, "unit": "degree_celsius" },
+  "qualifiers": { "product_version": "3", "region": "global" },
+  "valid_time": { "from": "2026-10-01", "to": null },
+  "recorded_at": "2026-12-31T00:00:00Z",
+  "state": "candidate",
+  "extraction_confidence": 0.91,
+  "authority_profile": "manufacturer-specification",
+  "evidence_ids": ["ev_example"],
+  "limitations": []
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1.0",
+  "source_id": "src_example",
+  "source_revision_id": "srev_example",
+  "project_id": "proj_example",
+  "connector": { "id": "filesystem", "version": "0.1.0" },
+  "native_revision": null,
+  "snapshot_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
+  "created_at": "2026-12-31T00:00:00Z",
+  "documents": [
+    {
+      "document_id": "doc_example",
+      "locator": "specs/product.md",
+      "content_digest": "sha256:REPLACE_WITH_64_HEX_DIGEST",
+      "media_type": "text/markdown",
+      "size_bytes": 1280,
+      "classification": "internal"
+    }
+  ],
+  "completeness": "complete",
+  "diagnostics": []
+}

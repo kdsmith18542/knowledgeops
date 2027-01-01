@@ -1,0 +1,36 @@
+# Build and test output
+bin/
+obj/
+artifacts/
+TestResults/
+coverage/
+*.trx
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Node/frontend tooling (future)
+node_modules/
+dist/
+
+# Editors and OS files
+.vs/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local-only internal notes (never committed)
+internal-docs/
+
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
