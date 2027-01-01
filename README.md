@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/knowledgeops/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.85%2B-orange)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/rust-1.88%2B-orange)](https://www.rust-lang.org/)
 
 KnowledgeOps is building **Exact Retrieval Certificates** for portable retrieval
 packs: exact integer semantic vectors, Merkle commitments, exact retrieval
@@ -36,7 +36,7 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 
 ## Try it
 
-Requires Rust 1.85+ (developed with Rust 1.100).
+Requires Rust 1.88+ (developed with Rust 1.100).
 
 ```sh
 cargo test --locked
