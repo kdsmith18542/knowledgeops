@@ -2,7 +2,7 @@
 
 **Specification pack:** 0.2.0  
 **Date:** 2026-12-31  
-**Status:** Specification only; nothing is implemented  
+**Status:** Phase 1 in progress; see the repository README for what works  
 **Product name:** Not selected (“KnowledgeOps” is a working name)
 
 ## What this project is

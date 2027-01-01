@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KnowledgeOps.Cli/KnowledgeOps.Cli.csproj" />
+    <Project Path="src/KnowledgeOps.Core/KnowledgeOps.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KnowledgeOps.UnitTests/KnowledgeOps.UnitTests.csproj" />
+  </Folder>
+</Solution>

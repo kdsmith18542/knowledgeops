@@ -1,10 +1,9 @@
 # Development
 
-KnowledgeOps is currently a specification-only repository. The complete spec
-pack is under [`docs/`](README.md) and is tracked by
+The first version is being built in Phase 1. The specification pack is under [`docs/`](README.md) and is tracked by
 [`docs/MANIFEST.sha256`](MANIFEST.sha256) and
 [`docs/knowledgeops-spec-pack-0.2.0.zip`](knowledgeops-spec-pack-0.2.0.zip).
-Implementation has not started; see
+See
 [`docs/10-implementation-roadmap.md`](10-implementation-roadmap.md) for the
 phases and exit gates.
 
@@ -12,6 +11,9 @@ phases and exit gates.
 
 | Path | Contents |
 | --- | --- |
+| `src/KnowledgeOps.Core/` | Reading documents, sections, alignment and test labels. It has no package dependencies |
+| `src/KnowledgeOps.Cli/` | The `knowledgeops` command |
+| `tests/KnowledgeOps.UnitTests/` | Unit tests |
 | `docs/` | Specification pack: charter, requirements, architecture, domain model, engine specs, security, roadmap, backlog and agent rules |
 | `docs/docs/adr/` | Architecture decision records included in the spec pack |
 | `docs/schemas/` | Illustrative JSON example contracts (not frozen production schemas) |
@@ -21,10 +23,20 @@ phases and exit gates.
 | `.github/workflows/ci.yml` | Documentation and repository checks |
 | `.github/dependabot.yml` | Weekly grouped GitHub Actions updates |
 
-The planned implementation layout is described in
-[`docs/02-system-architecture.md`](02-system-architecture.md): one .NET 10/C#
-command (`src/KnowledgeOps.*`), versioned schemas (`schemas/v1`), and unit,
-contract, golden and real-revision tests. No application projects exist yet.
+The full planned layout is in
+[`docs/02-system-architecture.md`](02-system-architecture.md), section 6.
+
+## Building and testing
+
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download):
+
+```sh
+dotnet build
+dotnet test
+```
+
+The projects in `src` are built for .NET 10 and .NET 11. With only the .NET 10
+SDK, set the environment variable `KnowledgeOpsTfm` to `net10.0` first.
 
 ## Editing the specifications
 
@@ -60,26 +72,21 @@ The check verifies:
   full 40-character commit SHA (except local `./` actions);
 - Dependabot tracks GitHub Actions.
 
-There is no build, test suite or package to build yet. When Phase 1 adds the
-.NET solution, CI will add the cross-platform build/test matrix, conformance
-gates, packaging and a manual release workflow. No release workflow or
-artifacts exist while the repository is specification-only.
+There is no package or release workflow yet.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs the repository checks on pushes to `main`, pull
-requests and manual dispatches on Linux x64, macOS Intel (`macos-26-intel`) and
-Windows. A final `Checks` job aggregates the matrix. All Actions are pinned to
-full commit SHAs; Dependabot updates them weekly.
-
-`.github/workflows/` intentionally contains no release, nightly or product-build
-workflow yet because there is no implementation or release artifact to
-validate.
+`.github/workflows/ci.yml` runs on pushes to `main`, pull requests and manual
+dispatches. It runs the repository checks on Linux, macOS and Windows, and builds
+and tests the code on Linux x64 and Arm64, macOS and Windows with .NET 11, and on
+Linux with only .NET 10. The final `Checks` job passes only if all of them did,
+and `main` requires it. All Actions are pinned to full commit SHAs; Dependabot
+updates them weekly.
 
 ## Status and decisions
 
 - Specification pack version: `0.2.0` (2026-12-31).
-- Implementation status: not started; see
+- Implementation status: Phase 1 started; see
   [`docs/10-implementation-roadmap.md`](10-implementation-roadmap.md).
 - Product name and license: open Phase 0 decisions; “KnowledgeOps” is the
   working descriptor and repository name.

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>knowledgeops</AssemblyName>
+    <RootNamespace>KnowledgeOps.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KnowledgeOps.Core\KnowledgeOps.Core.csproj" />
+  </ItemGroup>
+
+</Project>
