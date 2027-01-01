@@ -135,7 +135,7 @@ A successful process exit must not imply complete extraction. Reports must state
 
 ### Section alignment (MVP)
 
-Alignment uses fixed rules and no model. Apply them in this order, and record the rule that matched:
+Alignment uses fixed rules and no model. A document with the same path and bytes in both versions is `unchanged` throughout. For the rest, apply the rules in this order, and record the rule that matched:
 
 1. Same document, heading path and normalized text: `unchanged`.
 2. Same normalized text elsewhere, with exactly one possible match on each side: `moved`.
@@ -147,6 +147,8 @@ Alignment uses fixed rules and no model. Apply them in this order, and record th
 Repeated headings and repeated text are common. If a rule gives more than one match, use `unclear` and never pick the first. The similarity measure, threshold and normalization are versioned, and are set on development data before held-out data is used.
 
 Normalization may ignore line wrapping and repeated spaces. It may not ignore numbers, units, negation, letter case in identifiers, or code.
+
+In `align-v1`, similarity is the share of words two sections have in common, counting repeats. The threshold is 0.60, and a score within 0.05 of it, or within 0.05 of another match, is `unclear`.
 
 Each changed section shows the old and new text. Alignment says that text changed, not that its meaning did.
 

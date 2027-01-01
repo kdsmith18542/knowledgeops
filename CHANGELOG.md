@@ -4,6 +4,12 @@
 
 ### Added
 
+- `knowledgeops compare` shows which sections changed between two document
+  folders, and `knowledgeops sections` lists the sections of one. Both can print
+  JSON.
+- `KnowledgeOps.Core` reads Markdown and text, aligns sections, and marks each
+  test stable, evolved, added, removed or in need of review.
+- CI builds and tests the code on Linux, macOS and Windows.
 - Repository landing page, security policy, development guide, changelog,
   `.gitattributes`, `.gitignore`, Dependabot configuration and specification
   validation CI.

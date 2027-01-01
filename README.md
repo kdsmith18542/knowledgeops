@@ -23,12 +23,26 @@ meant to differ, are in [docs/14-related-work.md](docs/14-related-work.md).
 ## Status
 
 - Current revision: **specification pack 0.2.0** (2026-12-31).
-- **There is no code yet.** See the
-  [roadmap](docs/10-implementation-roadmap.md) and
+- **The first version is being built.** So far the command reads two document
+  folders and compares their sections, and the library re-checks test labels. It
+  can't test an application yet. See the
   [MVP backlog](docs/11-mvp-backlog.md).
 - The product name and license are open decisions.
 - Planned stack: .NET 10/C#, plain files for the first version, and PostgreSQL
   once releases can be switched and rolled back.
+
+## Try it
+
+You need the [.NET 11 SDK](https://dotnet.microsoft.com/download).
+
+```sh
+git clone https://github.com/kdsmith18542/knowledgeops
+cd knowledgeops
+dotnet run --project src/KnowledgeOps.Cli -f net11.0 -- compare --old OLD_DOCS --new NEW_DOCS
+```
+
+Each section is listed as unchanged, moved, edited, added, removed or unclear.
+Markdown and plain text are read; other files are listed with a reason.
 
 ## Documentation
 

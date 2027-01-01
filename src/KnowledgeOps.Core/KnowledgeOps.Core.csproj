@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Documents, sections, alignment and test labels. No HTTP, database or provider packages belong here. -->
+
+</Project>
