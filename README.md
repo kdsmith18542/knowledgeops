@@ -14,8 +14,9 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 
 ## Status
 
-- **Implemented:** canonical pack format with model binding and corpus/vector/
-  entry Merkle roots; deterministic Merkle inclusion proofs; exact integer
+- **Implemented:** canonical pack format with model binding, corpus/vector/entry
+  Merkle roots and one pack root over the whole pack; verification and Merkle
+  inclusion proofs against a pack root that the checker supplies; exact integer
   dot-product top-k with deterministic tie-break; `verify`, `verify-retrieval`,
   deterministic leaf-sampling `audit`, `audit-retrieval` (returned proofs +
   exact ranking + samples), and `import-dotproof` for DotProof's base64
@@ -42,18 +43,44 @@ cargo test --locked
 cargo run --quiet -- build \
   --entries examples/mini-pack-entries.jsonl --out /tmp/pack.json \
   --model-name test-model --dimension 3
-cargo run --quiet -- verify --pack /tmp/pack.json
+ROOT=$(cargo run --quiet -- root --pack /tmp/pack.json)
+cargo run --quiet -- verify --pack /tmp/pack.json --root "$ROOT"
 cargo run --quiet -- query \
-  --pack /tmp/pack.json --query examples/query.json --k 2
-cargo run --quiet -- audit --pack /tmp/pack.json --samples 4 --seed 7
-cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json \
-  --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
+  --pack /tmp/pack.json --root "$ROOT" --query examples/query.json --k 2
+cargo run --quiet -- audit --pack /tmp/pack.json --root "$ROOT" --samples 4 --seed 7
 cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confidence 0.95
-cargo run --quiet -- margin --pack examples/quiltmesh-pack.json \
+```
+
+The QuiltMesh example is checked against its published pack root:
+
+```sh
+ROOT=aba81fc76feaa164c5d4c472d1004973860fe3e6e6d1f20cd356c0a52efd33a6
+cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json --root "$ROOT" \
+  --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
+cargo run --quiet -- margin --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3
-cargo run --quiet -- audit-plan --pack examples/quiltmesh-pack.json \
+cargo run --quiet -- audit-plan --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3 --boundary 1 --samples 1 --seed 7
 ```
+
+### Pack roots
+
+`build` prints the pack root: one SHA-256 hash that commits to the format, model
+binding, vector encoding, chunking, entry count and every entry. Publish it
+somewhere other than the pack file.
+
+`verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`, `margin` and
+`audit-plan` require that root as `--root` and fail if the pack does not match it.
+A pack whose contents were changed and whose hashes were rebuilt has a different
+root.
+
+`root` prints the root of a pack you already trust, such as one you built. For a
+pack received from someone else, get the root from its publisher: a root computed
+from the received file does not show who made it.
+
+Packs in format 0.1 are refused. See the [changelog](CHANGELOG.md) to rebuild one.
+
+### Importing vectors
 
 Existing DotProof embedding JSONL + text JSONL can be joined with:
 
@@ -82,6 +109,8 @@ model/tokenizer/config hashes passed on `build`.
 ## Limitations
 
 - This is an early prototype; no production security guarantee is claimed.
+- A pack root shows that a pack is the one its publisher named. Packs are not
+  signed, so the checker must get the root over a channel it trusts.
 - The real fixture is 4 snippets; full-paper audits and benchmarks against Amber,
   securagenai and ultrafine are still to do.
 - Targeted-hijack/margin-aware audit bounds and compact exact top-k certificates

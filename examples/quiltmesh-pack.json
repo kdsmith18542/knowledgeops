@@ -1,5 +1,5 @@
 {
-  "format": "knowledgeops-exact-pack/0.1",
+  "format": "knowledgeops-exact-pack/0.2",
   "model": {
     "name": "Qwen3-Embedding-0.6B",
     "weights_sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
