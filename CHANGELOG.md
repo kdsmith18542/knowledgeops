@@ -14,6 +14,11 @@
 - Added `import-dotproof` for DotProof JSONL vectors (base64 little-endian
   int32 Q16.16) and `audit-retrieval` (returned-passage proofs, exact ranking
   and leaf samples).
+- Added a real 4-snippet QuiltMesh pack built with DotProof exact
+  Qwen3-Embedding-0.6B vectors (`examples/quiltmesh-pack.json`), plus query and
+  claimed-result fixtures.
+- Added `bounds` library/CLI for random-leaf detection probability and required
+  sample sizes.
 - CI now checks Rust formatting and tests; Dependabot tracks Cargo and GitHub
   Actions.
 

@@ -1,0 +1,20 @@
+{
+  "hits": [
+    {
+      "id": "qm-readme-1",
+      "score": "20736144389870",
+      "source": "README.md"
+    },
+    {
+      "id": "qm-license-1",
+      "score": "20239649710770",
+      "source": "README.md"
+    },
+    {
+      "id": "qm-embed-1",
+      "score": "17248852014710",
+      "source": "docs/design/embedding-models.md"
+    }
+  ],
+  "ties_beyond_k": 0
+}
