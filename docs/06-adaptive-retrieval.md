@@ -1,10 +1,19 @@
 # 06 — Adaptive Retrieval Engine Specification
 
+> **Conditional, Phase 6.** The MVP uses the retrieval of the application being checked, plus a small built-in BM25 search for tests. Nothing else in this file is built until the best fixed setup has been measured.
+
 ## 1. Purpose
 
-Provide a native retrieval runtime and a controlled mechanism for discovering which retrieval strategy works best for different query workloads, knowledge states, and constraints.
+Find out, by controlled comparison, whether choosing a retrieval strategy for each question beats one well-chosen fixed setup. Build a selector only if it does.
 
-The engine optimizes **retrieval policy**, not authoritative knowledge. It does not autonomously rewrite claims or source documents.
+Published results are mixed:
+- [One benchmark](https://arxiv.org/html/2602.00296) found a router ahead of the best fixed method, 43.7% against 39.3% correct.
+- [A comparison with a strong reranker](https://arxiv.org/html/2606.28367) found no usable router that beat the best fixed setup on three benchmarks.
+- [Another study](https://link.springer.com/article/10.1007/s10844-026-01080-5) found that routers picking one method did not beat the strongest fixed method, while weighted combinations did better.
+
+The starting assumption is therefore that a fixed setup with a good reranker is enough.
+
+The engine would optimize **retrieval policy**, not authoritative knowledge. It does not autonomously rewrite claims or source documents.
 
 ## 2. Retrieval request/result separation
 
@@ -29,20 +38,23 @@ A retrieval response contains:
 
 ## 3. Baseline retrieval strategies
 
-P0:
-- lexical/full-text search;
-- vector dense retrieval via adapter;
-- hybrid fusion (e.g., reciprocal-rank fusion or calibrated weighted fusion).
+MVP reference search:
+- in-process BM25.
 
-P1:
-- reranking adapter;
+Fixed setups to measure before any selector:
+- dense vector retrieval via adapter;
+- hybrid fusion (reciprocal-rank or calibrated weighted fusion);
+- hybrid plus a strong reranker.
+
+Later options:
 - query rewriting;
 - temporal filtering;
 - authority-aware ranking;
 - parent/section expansion;
 - iterative evidence expansion with bounded steps.
 
-P2:
+Research only:
+- reading every permitted document in full for “find all” questions, if a separate test shows that it finds more than search at an acceptable cost;
 - graph traversal and multi-hop retrieval;
 - multi-vector or late-interaction retrieval;
 - query decomposition and parallel hypotheses;
@@ -150,7 +162,7 @@ Fixed policy, no learning. Default safe mode.
 
 ### Mode 1 — offline optimizer
 
-Generate and evaluate candidate policies on pinned datasets. This is the first adaptive capability to ship.
+Generate and evaluate candidate policies on pinned datasets. This would be the first adaptive capability to ship.
 
 ### Mode 2 — shadow adaptation
 
@@ -168,7 +180,7 @@ Deferred until data quality, reward attribution, and canary safety are demonstra
 
 - The adaptive engine cannot create or edit source claims.
 - No candidate policy can broaden source permissions or provider egress scope.
-- Access filtering occurs before evidence is returned or sent to a generator.
+- Access filters run inside the search and are checked again before evidence is returned or sent to a reranker or generator.
 - Historical and current evidence are not merged without explicit temporal rules.
 - No policy promotion is allowed on average quality alone if a critical query class regresses beyond its gate.
 - Candidate policy changes are immutable and reversible.
@@ -177,7 +189,7 @@ Deferred until data quality, reward attribution, and canary safety are demonstra
 
 ## 11. External runtime mode
 
-For third-party RAG systems, the platform may receive trace events through an adapter:
+The MVP connects to other RAG systems through the target adapters in `02-system-architecture.md`. Later, the platform may also receive trace events:
 - query ID;
 - source/revision and chunk/evidence identifiers when available;
 - retrieval strategy and configuration;
@@ -189,8 +201,9 @@ For third-party RAG systems, the platform may receive trace events through an ad
 
 If an external system cannot provide source lineage or evidence IDs, the adapter must label that limitation. Do not fabricate complete provenance from plain text traces.
 
-## 12. MVP acceptance
+## 12. Acceptance (Phase 6)
 
+- The selector beats the best fixed setup, including a reranker, on held-out questions. Otherwise it is not shipped.
 - Two or more policies can be compared against the same fixed query suite.
 - Policy config and results can be replayed from pinned artifacts.
 - A policy candidate can be rejected for class-specific regression even when aggregate score improves.

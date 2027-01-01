@@ -12,7 +12,7 @@ attack payloads. Use minimal examples and describe the impact instead.
 
 ## Current scope
 
-The repository currently contains the KnowledgeOps specification pack (0.1.0),
+The repository currently contains the KnowledgeOps specification pack (0.2.0),
 repository documentation and CI checks; there is no runnable platform yet.
 Useful reports at this stage include:
 

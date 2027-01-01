@@ -2,178 +2,152 @@
 
 ## 1. Delivery strategy
 
-Build the hybrid architecture from the beginning, but release value in dependency order. The adaptive engine is a first-class subsystem with versioned interfaces in Phase 0; autonomous production learning is not an MVP requirement.
+Ship one useful command first, prove it on real document changes, then add capabilities in order. Later phases are not commitments: Phases 5 and 6 start only if their decision tests pass.
 
 ## 2. Phases
 
 ### Phase 0 — Repository and contract lock
 
 Deliverables:
-- final project name/repository/license decision;
-- domain glossary and frozen v1 draft schemas;
-- adapter boundary definitions;
-- threat model and deployment assumptions;
-- architecture tests preventing dependencies on PCARA internals, QuiltMesh internals, VibeCosystem, rnd, PIE, or agent frameworks;
-- seed benchmark plan.
+- final project name and license decision;
+- domain glossary and v1 draft schemas for test cases, target responses, check results and release manifests;
+- section alignment rule and label change classes written down with worked examples;
+- target adapter contract;
+- threat model for the update check;
+- architecture tests preventing dependencies on PCARA internals, QuiltMesh internals, VibeCosystem, rnd, PIE or agent frameworks.
 
 Exit gate:
-- every new feature maps to one of the four owned engines;
+- every MVP requirement maps to a work package in `11-mvp-backlog.md`;
 - every overlap has an owner/integration decision;
-- no unresolved decision blocks the first vertical slice.
+- default thresholds in `12-research-and-benchmark-plan.md` are fixed.
 
-### Phase 1 — Evidence and source vertical slice
+### Phase 1 — Update check (MVP build)
 
 Deliverables:
-- .NET solution skeleton;
-- project/source registration;
-- local filesystem connector;
-- immutable source revisions and content-addressed blob store;
-- Markdown/plain-text/HTML extraction;
-- source maps and retrieval units;
-- candidate claim and evidence record model;
-- basic CLI and REST endpoints;
-- schema and golden tests.
+- one .NET command that compares two document folders;
+- Markdown, plain-text and HTML extraction with source locations;
+- section alignment and label matching;
+- HTTP, local-command and saved-response target adapters;
+- built-in BM25 reference search;
+- lost-evidence, outdated-evidence and permission checks;
+- Markdown/JSON report, release manifest, check result and exit codes.
 
 Exit gate:
-- re-ingestion is idempotent;
-- source locators resolve;
-- incomplete extraction is explicit;
-- no model provider required.
+- the same inputs and saved responses give the same report;
+- labels that no longer match are never scored;
+- a skipped or failed required check cannot produce a pass;
+- the maintainer's own search application is connected without changing its retriever;
+- a target that the maintainer did not write is connected through the same contract.
 
-### Phase 2 — Native retrieval and baseline evaluation
+### Phase 2 — Real-revision validation and claim decision (completes the MVP)
 
 Deliverables:
-- lexical search;
-- embedding adapter contract and one working provider adapter;
-- pgvector adapter;
-- hybrid retrieval;
-- query trace with evidence IDs and permissions context;
-- fixed query suite and baseline metrics;
-- evidence-only query API.
+- a prepared set of real document revisions with marked evidence, from the maintainer's public projects first and VersionQA second;
+- measured miss rate, false alarms and sample sizes for the update check;
+- the claim decision test in `12-research-and-benchmark-plan.md`, section 7;
 
 Exit gate:
-- same pinned corpus/policy/benchmark can be replayed;
-- access filtering happens before content egress;
-- result provenance is inspectable.
+- results are published, including failures;
+- a recorded decision says whether claims become Phase 5 or stay out.
 
-### Phase 3 — Knowledge evolution and regression
+### Phase 3 — Release switching and rollback
 
 Deliverables:
-- source revision comparison;
-- semantic evidence/claim diff;
-- temporal claim fields;
-- conflict/supersession candidates;
-- impact traversal to retrieval units, index artifacts, and tests;
-- automatic affected test-case selection;
-- candidate index builds.
+- persistent registry and job records;
+- MCP target adapter;
+- approval, promotion, active version and rollback;
+- release comparison;
+- Git source adapter.
 
 Exit gate:
-- controlled changes generate expected diffs;
-- uncertain mappings are marked unknown;
-- candidate index does not overwrite active index.
+- rollback is tested;
+- a failed or incomplete candidate cannot be activated;
+- a concurrent stale promotion is rejected.
 
-### Phase 4 — Mutation and robust evaluation lab
+### Phase 4 — Mutation lab and answer checks
 
 Deliverables:
-- deterministic mutation framework;
-- initial mutation operator set;
+- deterministic mutation framework and initial operators;
 - metamorphic assertions;
-- retrieval, citation, temporal, conflict, abstention, and access metrics;
-- baseline/candidate comparison reports;
-- human-label import and LLM-judge calibration harness.
+- checks on answers returned by the target application;
+- human-label import and judge calibration;
+- model access through standard endpoints, tested first with the maintainer's own inference server and then with an unrelated one.
 
 Exit gate:
 - mutation tests reproduce from pinned seeds;
-- test reports separate retrieval, generation, and evaluator failures;
-- security gates cannot be overridden by aggregate scores.
+- mutation results are reported apart from real-revision results;
+- reports separate retrieval, generation and evaluator failures.
 
-### Phase 5 — Knowledge release controller
+### Phase 5 — Claims (conditional)
 
-Deliverables:
-- immutable release manifest;
-- release state machine;
-- hard/quality/operational gates;
-- manual approval and promotion;
-- active release pointer;
-- rollback;
-- release diff.
-
-Exit gate:
-- a complete release can be rebuilt or accurately labelled by reproducibility tier;
-- rollback is tested;
-- failed candidate is never activated.
-
-### Phase 6 — Adaptive retrieval optimizer
+Starts only if the claim decision test passes.
 
 Deliverables:
-- workload feature extractor;
-- candidate retrieval policy generator;
-- offline search/optimization methods;
-- multi-objective comparison and Pareto reporting;
-- policy explanation and reproducible experiment records;
-- retrieval-policy release integration.
+- candidate claim extraction with evidence spans;
+- claim comparison, temporal validity, conflict and supersession candidates;
+- review workflow.
 
 Exit gate:
-- optimizer beats or usefully trades off against static baselines on at least one held-out workload without violating critical query-class gates;
+- uncertain mappings are marked unknown;
+- claims still meet the decision test's pass mark on held-out revisions.
+
+### Phase 6 — Retrieval optimizer (conditional)
+
+Starts only after the best fixed setup, including a reranker, has been measured.
+
+Deliverables:
+- versioned retrieval policies and offline search;
+- quality, cost and latency comparison;
+- reproducible experiment records.
+
+Exit gate:
+- the optimizer beats the best fixed setup on held-out workloads without breaking a critical query class;
 - no unbounded online changes.
 
-### Phase 7 — Shadow/canary adaptation and ecosystem adapters
+### Phase 7 — Shadow/canary and ecosystem adapters
 
 Deliverables:
-- shadow policy execution;
-- controlled canary routing;
-- automatic rollback thresholds;
+- shadow execution and controlled canary routing with automatic rollback;
 - PCARA adapter;
-- QuiltMesh/GoEdgeInfer/Skippy embedding or inference adapters as appropriate;
-- external RAG instrumentation contract;
-- API/database/source connectors based on validated demand.
+- further embedding, inference and source adapters based on demand.
 
 Exit gate:
-- integration conformance tests pass;
-- canary cannot bypass permissions/egress/release gates;
-- failed adapters degrade safely.
+- conformance tests pass;
+- canary cannot bypass permission, egress or release gates.
 
 ### Phase 8 — Production hardening
 
 Deliverables:
-- operational backup/restore;
-- load and storage benchmarks;
+- backup/restore, load and storage benchmarks;
 - retention/deletion verification;
 - authentication/authorization hardening;
-- cross-platform packaging where required;
-- migration/upgrade strategy;
-- documentation and reproducible installation.
+- packaging, migration and upgrade strategy.
 
 Exit gate:
 - restore drill succeeds;
-- data deletion and permission revocation tests pass;
-- performance/resource envelope is documented;
+- deletion and permission revocation tests pass;
 - threat model reviewed.
 
 ## 3. Dependencies
 
 ```mermaid
 flowchart TD
-    P0[Phase 0: Contracts] --> P1[Phase 1: Evidence]
-    P1 --> P2[Phase 2: Retrieval + Baseline Eval]
-    P2 --> P3[Phase 3: Knowledge Evolution]
-    P3 --> P4[Phase 4: Mutation Lab]
-    P4 --> P5[Phase 5: Release Controller]
-    P5 --> P6[Phase 6: Offline Adaptive Optimizer]
-    P6 --> P7[Phase 7: Shadow / Canary + Adapters]
+    P0[Phase 0: Contracts] --> P1[Phase 1: Update check]
+    P1 --> P2[Phase 2: Real revisions + claim decision]
+    P2 --> P3[Phase 3: Switch and roll back]
+    P3 --> P4[Phase 4: Mutation lab + answers]
+    P2 -. only if the test passes .-> P5[Phase 5: Claims]
+    P4 -. only after a fixed baseline .-> P6[Phase 6: Optimizer]
+    P4 --> P7[Phase 7: Shadow / canary + adapters]
     P7 --> P8[Phase 8: Hardening]
 ```
-
-Some foundational interfaces for later phases are defined during Phase 0/1, but implementation order should respect the dependency chain.
 
 ## 4. Scope controls
 
 Do not start a new phase while the previous phase has unresolved hard-gate failures. Research spikes can run in parallel, but they must not expand product scope without an ADR and acceptance criteria.
 
-## 5. Suggested first milestone
+## 5. First milestone
 
-**M1: Reproducible evidence-backed local RAG**
+**M1: Check one real document update**
 
-A local filesystem corpus can be ingested, compiled, queried, changed, diffed, evaluated, and promoted as a new release. A developer can inspect exactly which evidence changed and which benchmark cases were affected.
-
-This is the first meaningful product demonstration. It is intentionally narrower than the full vision.
+Take two real versions of one of the maintainer's public documentation sets and their own search application. Show which tests are still comparable, which evidence was lost, and which answers could now rest on outdated text.

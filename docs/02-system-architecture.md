@@ -2,251 +2,208 @@
 
 ## 1. Architectural style
 
-Start as a **modular monolith with isolated worker processes where resource or trust boundaries require them**. Keep module contracts explicit so extraction, embedding, evaluation, and retrieval workers can be separated later without redesigning the domain.
+The MVP is **one .NET command that reads files and writes files**. It needs no server, database, GPU or model provider.
 
-Do not begin with microservices, Kubernetes, Kafka, or a distributed graph database.
+Later phases grow into a modular monolith, with isolated worker processes only where resource or trust boundaries require them. Keep module contracts explicit so parts can be separated later without redesigning the domain.
+
+Do not begin with microservices, Kubernetes, Kafka or a distributed graph database.
 
 ## 2. Logical architecture
 
+### MVP
+
+```mermaid
+flowchart LR
+    OLD[Old documents] --> SRC[Read + hash]
+    NEW[New documents] --> SRC
+    SRC --> ALIGN[Section aligner]
+    SUITE[Test suite] --> LABEL[Label matcher]
+    ALIGN --> LABEL
+    LABEL --> RUN[Test runner]
+    RUN --> TGT[Target adapter]
+    TGT --> APP[Existing RAG app: old and new versions]
+    TGT --> SAVED[Saved responses]
+    TGT --> BM25[Built-in BM25 search]
+    RUN --> FIND[Findings + gates]
+    ALIGN --> FIND
+    FIND --> OUT[Report, release record, exit code]
+    SRC --> STORE[(Content-addressed files)]
+    OUT --> STORE
+```
+
+### Later phases
+
 ```mermaid
 flowchart TB
-    CLI[CLI / REST API / Minimal Console] --> CP[.NET KnowledgeOps Control Plane]
-    CP --> SRC[Source & Snapshot Manager]
-    CP --> EVC[Evidence Compiler]
-    CP --> RET[Retrieval Runtime]
-    CP --> LAB[Mutation & Evaluation Lab]
-    CP --> ADP[Adaptive Policy Engine]
-    CP --> REL[Knowledge Release Controller]
-    SRC --> REG[Artifact & Evidence Registry]
-    EVC --> REG
-    RET --> REG
-    LAB --> REG
-    ADP --> REG
+    CLI[CLI / REST API] --> CP[Control plane]
+    CP --> CHECK[Update check]
+    CP --> REL[Release controller: Phase 3]
+    CP --> LAB[Mutation lab: Phase 4]
+    CP -. conditional .-> CLM[Claims: Phase 5]
+    CP -. conditional .-> ADP[Retrieval optimizer: Phase 6]
+    CHECK --> REG[Registry]
     REL --> REG
-    RET --> VEC[Vector / Lexical Adapters]
-    RET --> MODEL[Model / Reranker Adapters]
-    EVC --> EMB[Embedding Adapter]
-    SRC --> CON[Source Connectors]
-    REL --> ENV[Target Runtime / External RAG Adapter]
-    REG --> DB[(PostgreSQL + pgvector)]
-    REG --> OBJ[(Content-addressed Blob Store)]
-    CP --> OBS[OpenTelemetry]
+    LAB --> REG
+    REG --> DB[(PostgreSQL)]
+    REG --> OBJ[(Content-addressed files)]
+    CHECK --> TGT[Target adapters]
+    LAB --> TGT
+    LAB --> MODEL[Model adapters: standard HTTP endpoints]
 ```
 
 ## 3. Main components
 
-### 3.1 Control plane
+### 3.1 Source reader (MVP)
 
-Responsibilities:
-- project/workspace configuration;
-- API, CLI command dispatch, authorization, job lifecycle;
-- versioned configuration and policy management;
-- orchestration of compiler, evaluation, optimization, and release jobs;
-- audit events and operational status.
+- reads two local folders, and later Git commits;
+- records hashes, sizes, media types and a read status for every file;
+- extracts Markdown, plain text and HTML with source locations.
 
-The control plane does not implement the embedding model or a foundation-model inference engine.
+### 3.2 Section aligner (MVP)
 
-### 3.2 Source and snapshot manager
+Pairs sections between two versions with a deterministic, versioned rule. See `05-evidence-compiler.md`, section 9.
 
-Responsibilities:
-- source connector registry;
-- source discovery and incremental change detection;
-- content-addressed snapshots;
-- source metadata, authority, classification, retention, and access policy;
-- tombstone/erasure handling.
+### 3.3 Label matcher (MVP)
 
-Initial connector: local filesystem. Next: Git repository pinned to commit/tree identity.
+Matches each test's evidence anchors to both versions and assigns its change class. See `07-mutation-and-evaluation.md`, section 3.
 
-### 3.3 Evidence compiler
+### 3.4 Target adapters (MVP)
 
-Responsibilities:
-- parse supported formats;
-- normalize text and source locations;
-- create retrieval units;
-- extract candidate claims and evidence references;
-- record parser/extractor versions, confidence, completeness, and limitations;
-- emit a compiler artifact manifest.
+A target is the application being checked. An adapter takes a question, a persona and a document version, and returns the ranked text that the application retrieved, with whatever source information it has.
 
-Deterministic extraction must remain usable without an LLM. Model-assisted extraction is an optional provider call subject to an explicit egress policy and budget.
+| Adapter | Use |
+|---|---|
+| Local command | Runs a configured program for each question and reads JSON from its output |
+| HTTP | Calls a configured address |
+| Saved responses | Replays responses recorded earlier |
+| Built-in BM25 | Small in-process keyword search for tests and demonstrations |
+| MCP over stdio | After the MVP: calls a configured search tool on a Model Context Protocol server |
 
-### 3.4 Knowledge registry
+Rules:
+- The two versions must be separate instances, indexes or databases. The adapter never changes the live one.
+- Missing source information is reported as a limitation and never invented.
+- Returned text is matched to sections by document path and quoted text. Text that matches neither version is reported as unmatched.
+- Target output is untrusted data.
 
-Responsibilities:
-- source revisions and evidence records;
-- claims, claim relationships, conflict/supersession records;
-- retrieval units and index manifests;
-- evaluation suites, test cases, run results;
-- policy versions, experiments, and release manifests;
-- content-addressed artifact references.
+### 3.5 Findings, gates and release record (MVP)
 
-Use PostgreSQL relational tables for core entities and relationships initially. A graph database is not required. Graph traversal can be implemented with relational edge tables and indexed queries.
+Combines section changes, label classes and target responses into findings, applies gates and writes the files described in `08-knowledge-release.md`.
 
-### 3.5 Retrieval runtime
+### 3.6 Registry and control plane (Phase 3)
 
-Responsibilities:
-- query normalization and feature extraction;
-- policy resolution;
-- lexical/vector/hybrid retrieval;
-- optional reranking and evidence expansion;
-- permission filtering;
-- evidence packaging and provenance trace;
-- optional generation adapter call after evidence selection.
+Adds persistent projects, jobs, approvals, an active release and rollback. This is where a database and API first appear.
 
-Retrieval and generation are separate stages. A caller may request evidence-only results without invoking a generator.
+### 3.7 Mutation lab (Phase 4), claims (Phase 5), optimizer (Phase 6)
 
-### 3.6 Adaptive policy engine
+See `07-mutation-and-evaluation.md`, `05-evidence-compiler.md` and `06-adaptive-retrieval.md`. Phases 5 and 6 are conditional.
 
-Responsibilities:
-- maintain a portfolio of retrieval strategies;
-- classify workloads using explainable query features;
-- execute offline comparisons;
-- optimize multi-objective policy candidates;
-- record reward/feedback attribution;
-- propose policy candidates for release.
+## 4. Technology choices
 
-The optimizer does not mutate source claims or production indexes directly.
-
-### 3.7 Mutation and evaluation lab
-
-Responsibilities:
-- fixed benchmark datasets;
-- expected evidence and answer assertions;
-- mutation operators and deterministic seeds;
-- baseline/candidate replay;
-- metric calculations and calibrated model-assisted judging;
-- reports and gate results.
-
-### 3.8 Release controller
-
-Responsibilities:
-- build and pin candidate artifacts;
-- evaluate required gates;
-- produce immutable release manifests;
-- promotion/rollback state transitions;
-- shadow/canary query routing in later phases.
-
-## 4. Proposed technology choices
-
-| Area | Initial choice | Rationale / boundary |
+| Area | MVP | Later |
 |---|---|---|
-| Main platform | .NET 10, C# | Familiar ecosystem, strong API/worker/runtime support |
-| Domain/policy functions | C# first; F# for pure policy/optimization modules where useful | Avoid splitting code without measurable benefit |
-| ML/research workers | Python, optional and isolated | Mature ML/evaluation ecosystem; not required for deterministic core |
-| Metadata and relational graph | PostgreSQL | Transactions, JSONB, full-text search, relational lineage |
-| Vector extension | pgvector adapter | Practical initial backend; remains replaceable |
-| Lexical search | PostgreSQL full-text initially | Avoid adding a separate search service at MVP |
-| Artifact storage | Local filesystem content-addressed store initially; S3-compatible adapter later | Keep large blobs outside relational rows |
-| Background jobs | PostgreSQL-backed job table + .NET BackgroundService | Single-node simplicity and durable jobs |
-| Observability | OpenTelemetry | Standard traces/metrics/logs; redact content |
-| Interface | CLI + REST first; minimal console after workflows stabilize | Avoid spending early effort on UI |
-| Deployment | Single-node Linux service + PostgreSQL | No container orchestrator required |
+| Main platform | .NET 10 (LTS), C# | Same |
+| Storage | Files named by content hash | PostgreSQL for records from Phase 3; same file store for large content |
+| Keyword search | In-process BM25, for the reference search only | Evaluate `pg_textsearch` if search moves into PostgreSQL |
+| Vector search | None | pgvector adapter |
+| Models | None | Any server with OpenAI-compatible endpoints; see section 5 |
+| Model interfaces | None | Check `Microsoft.Extensions.AI` and its evaluation libraries before writing new ones |
+| Jobs | Run to completion in one process | Database job table and a background service |
+| ML/research workers | None | Python, optional and isolated |
+| Telemetry | Local log without document text | OpenTelemetry, content redacted |
+| Interface | CLI | CLI and REST; a console after workflows stabilize |
 
-These are defaults, not hard dependencies in domain contracts. Local development may use a packaged Postgres/pgvector environment, but the product itself should not require Docker at runtime.
+Notes:
+- PostgreSQL's built-in full-text ranking is not BM25. Do not describe it as BM25.
+- Filters must run inside the search, not after it. A vector index that filters afterwards can return fewer results than asked for. pgvector 1.0 turns [iterative index scans](https://pgvector.app/filtering) on by default; earlier versions need them enabled. Measure recall separately for each permission group.
+- .NET 10 is supported until November 2028.
 
-## 5. Module boundaries
+The MVP can move to PostgreSQL later without changing its contracts, because stored records are the same JSON documents.
 
-Suggested solution layout:
+## 5. Model endpoints
+
+No model is needed for the MVP. Later phases reach models only through standard HTTP endpoints, so anyone can choose their own server:
+
+| Need | Endpoint |
+|---|---|
+| Answers | `/v1/chat/completions` |
+| Embeddings | `/v1/embeddings` |
+| Reranking | `/v1/rerank` |
+
+The maintainer's own inference projects are the first servers to be tested. Nothing in the product may require them. See `04-integration-and-reuse.md`, section 5.
+
+## 6. Module boundaries
+
+MVP layout:
 
 ```text
 src/
-  KnowledgeOps.Domain/          # IDs, entities, value objects, domain events
-  KnowledgeOps.Contracts/       # Versioned public DTOs and adapter interfaces
-  KnowledgeOps.Application/     # Use cases, orchestration, release workflows
-  KnowledgeOps.Infrastructure/  # PostgreSQL, blob store, job runner, OTel
-  KnowledgeOps.Sources/         # Filesystem, Git and later source adapters
-  KnowledgeOps.Compiler/        # Parsers, text normalization, claims, evidence
-  KnowledgeOps.Retrieval/        # Query pipeline and strategy implementations
-  KnowledgeOps.Adaptive/         # Features, experiment design, policy optimizer
-  KnowledgeOps.Evaluation/       # Datasets, metrics, mutation operators, judges
-  KnowledgeOps.Release/          # Artifacts, gates, promotion and rollback
-  KnowledgeOps.Api/              # ASP.NET Core API
-  KnowledgeOps.Cli/              # CLI
-workers/
-  KnowledgeOps.PythonWorker/     # Optional ML algorithms only; versioned protocol
+  KnowledgeOps.Core/      # Documents, sections, alignment, labels, findings, gates
+  KnowledgeOps.Targets/   # Command, HTTP, saved-response and BM25 adapters
+  KnowledgeOps.Cli/       # Command, configuration, report writing
 schemas/
   v1/
 tests/
   KnowledgeOps.UnitTests/
   KnowledgeOps.ContractTests/
-  KnowledgeOps.IntegrationTests/
   KnowledgeOps.GoldenTests/
-  KnowledgeOps.Benchmarks/
+  KnowledgeOps.RealRevisions/
 docs/
 ```
 
-Do not create one project per tiny feature. These are logical boundaries; some may initially share assemblies.
+Add `KnowledgeOps.Registry`, `KnowledgeOps.Release`, `KnowledgeOps.Evaluation` and `KnowledgeOps.Api` when their phase starts, not before. `KnowledgeOps.Claims` and `KnowledgeOps.Adaptive` exist only if their decision tests pass.
 
-## 6. Runtime flow: source change to release
+## 7. Update check flow
 
 ```mermaid
 sequenceDiagram
     participant User
-    participant API
-    participant Source as Source Manager
-    participant Compiler as Evidence Compiler
-    participant Registry
-    participant Lab as Eval/Mutation Lab
-    participant Retrieval
-    participant Release
-    User->>API: ingest changed source
-    API->>Source: create new source revision
-    Source->>Registry: snapshot + manifest
-    Source->>Compiler: compile revision
-    Compiler->>Registry: evidence + claims + compiler manifest
-    API->>Registry: compute semantic diff and impact set
-    API->>Lab: generate affected regression/mutation plan
-    Lab->>Retrieval: replay baseline and candidate policies
-    Retrieval->>Registry: store query traces and measurements
-    Lab->>Registry: store eval report and gate results
-    API->>Release: assemble candidate release
-    Release->>Registry: write immutable manifest
-    Release-->>User: candidate status and explanation
+    participant Check as Update check
+    participant Target as RAG app
+    User->>Check: old docs, new docs, tests, target settings
+    Check->>Check: hash and read both versions
+    Check->>Check: align sections
+    Check->>Check: match labels, assign change classes
+    loop every test
+        Check->>Target: question + persona, old version
+        Target-->>Check: retrieved text
+        Check->>Target: question + persona, new version
+        Target-->>Check: retrieved text
+    end
+    Check->>Check: findings and gates
+    Check-->>User: report, release record, exit code
 ```
 
-## 7. Runtime query flow
+Every test runs on both versions. The links between changed sections, retrieved text and tests explain a finding. They are not used to skip tests.
 
-1. Authenticate request and determine caller identity/tenant/project.
-2. Resolve the active release and its retrieval policy.
-3. Extract bounded, explainable query features.
-4. Select a retrieval plan from the policy.
-5. Retrieve candidates from enabled stores.
-6. Apply source and evidence permissions before exposing content.
-7. Apply temporal, authority, and status filters.
-8. Rerank/expand if configured.
-9. Return evidence with provenance and a structured trace.
-10. Only if requested, call the generator adapter with approved context.
-11. Store metadata trace; store content only under explicit retention/telemetry policy.
+## 8. Query flow of the later retrieval runtime
 
-## 8. Job model
+1. Authenticate the request and resolve identity and project.
+2. Resolve the active release and its retrieval settings.
+3. Search with permission, time and status filters applied inside the search.
+4. Combine or rerank if configured.
+5. Check permissions again on the final results.
+6. Return evidence with provenance and a trace.
+7. Call a generator only if asked, with approved context.
+8. Store trace metadata; store content only under an explicit retention policy.
 
-Jobs are durable state machines: `queued → running → succeeded | failed | cancelled | timed_out`.
+## 9. Runs and jobs
 
-Each job must have:
-- stable ID and idempotency key;
-- project and actor identity;
-- input artifact references;
-- software/configuration versions;
-- resource/time/token limits;
-- progress and cancellation state;
-- output artifact references;
-- normalized error/diagnostic data.
+An MVP run writes to a temporary folder and renames it when complete, so an interrupted run never looks finished.
 
-A retry creates an attempt record; it does not overwrite the failed attempt.
+From Phase 3, jobs are durable state machines: `queued → running → succeeded | failed | cancelled | timed_out`. Each job records its ID, actor, inputs, versions, limits, progress, outputs and errors. A retry creates a new attempt and keeps the failed one.
 
-## 9. Scaling path
+## 10. Scaling path
 
 Single node first. Scale only when measured load requires it:
-- Move CPU/LLM-heavy jobs into isolated worker processes.
-- Add independent worker pools by job type.
-- Replace PostgreSQL job polling with a queue only after throughput/locking measurements justify it.
-- Add partitioning or external blob storage when artifact size/retention requires it.
-- Add multiple control-plane instances only after distributed locking and release consistency are designed.
+- run target calls in parallel within a configured limit;
+- move heavy jobs into isolated worker processes;
+- replace database polling with a queue only after measurements justify it;
+- add external object storage when size or retention requires it.
 
-## 10. Architecture quality gates
+## 11. Architecture quality gates
 
-- Domain has no dependency on provider SDKs or database packages.
+- Core has no dependency on provider SDKs, HTTP or database packages.
 - All adapters have versioned contracts and conformance tests.
-- Production index writes are only performed by release-controlled build/promote paths.
-- Query access control is tested before any generator egress.
-- An experiment can be replayed from its manifest and pinned inputs.
-- A release can be rolled back without rebuilding old artifacts, subject to retention/deletion policy.
+- The command never writes to a source folder or a target's live index.
+- A run can be repeated from its manifest and saved responses.
+- From Phase 3, a release can be rolled back without rebuilding, subject to retention and deletion policy.

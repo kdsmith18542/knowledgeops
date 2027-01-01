@@ -9,6 +9,17 @@
 - Preserve evidence integrity and release provenance.
 - Make deletion, retention, and access changes propagate to indexes and derived artifacts.
 
+### What the MVP can and cannot check
+
+The MVP tests the permissions of another application. It sends a test persona and examines every piece of text that comes back. It does not enforce that application's permissions, and passing tests do not prove that no leak exists.
+
+- A persona is a test identity from configuration. Do not use a real person's credentials.
+- Credentials are read from the environment or a secret store and are never written to configuration, saved responses or reports.
+- A local-command target runs a program that the user configured, with the user's rights. Pass the question as data, never through a shell. Never take the command from a document, a test suite or a target's response.
+- Target responses are untrusted input. Limit their size and time, and escape them in reports.
+- Reports and saved responses contain source text. Give them the same protection as the source, and do not upload them from CI by default.
+- HTTP targets are contacted only at the configured address, and redirects to other hosts are refused.
+
 ## 2. Assets
 
 - original source content and source metadata;
@@ -46,7 +57,9 @@ Documents, web pages, issue text, code comments, PDFs, and imported records are 
 
 ## 5. Access control
 
-- Enforce project and source authorization before query results are exposed.
+These rules apply to the platform's own retrieval and registry in later phases.
+
+- Enforce project and source authorization inside the search, and check again before results are exposed.
 - Apply row/document-level source ACLs before evidence content is sent to rerankers or generators.
 - Record the permission context used for each query run.
 - Do not rely on client-side filtering.
@@ -99,7 +112,7 @@ Deletion workflow:
 1. mark source/document tombstone;
 2. deny new queries immediately;
 3. invalidate/rebuild indexes and caches;
-4. delete or cryptographically erase content blobs per policy;
+4. erase stored content once no permitted reference remains, including text copied into responses and reports (see `03-domain-model.md`, section 9);
 5. mark affected releases as partially reproducible/non-replayable if required;
 6. retain only minimum permissible tombstone/audit data.
 
@@ -113,8 +126,7 @@ The initial audit log may be append-only at the application level with tamper-ev
 
 ## 10. Release security gates
 
-Hard fail on:
-- permission leak in any required test;
+The MVP fails on a permission leak, and is incomplete if a required permission test did not run. Later phases also hard fail on:
 - unauthorized provider egress;
 - missing mandatory evidence/provenance;
 - invalid or mismatched artifact digest;

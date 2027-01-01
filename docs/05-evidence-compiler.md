@@ -2,7 +2,7 @@
 
 ## 1. Purpose
 
-Transform source revisions into traceable evidence, candidate claims, and retrieval units. The compiler is not a truth engine. It creates versioned interpretations with explicit limitations.
+Turn document revisions into sections with source locations, and compare those sections between revisions. This is the MVP. Retrieval units and candidate claims are later additions. The compiler is not a truth engine.
 
 ## 2. Compiler pipeline
 
@@ -12,8 +12,10 @@ flowchart TD
     B --> C[Parsing / Extraction]
     C --> D[Canonical Text + Source Map]
     D --> E[Section / Structure Detection]
-    E --> F[Retrieval Unit Generation]
-    E --> G[Claim Candidate Extraction]
+    E --> S[Section Alignment + Comparison]
+    S --> J
+    E -. later .-> F[Retrieval Unit Generation]
+    E -. conditional .-> G[Claim Candidate Extraction]
     G --> H[Claim Normalization]
     H --> I[Evidence Linking + Confidence]
     F --> J[Compiler Manifest]
@@ -23,7 +25,7 @@ flowchart TD
 
 ## 3. Input contract
 
-A compile request must pin:
+The MVP pins the source revision, file hashes, and reader and alignment versions. The full request, as later features need it, pins:
 - project ID;
 - source ID and source revision ID;
 - source artifact digest;
@@ -38,19 +40,19 @@ A compile request must pin:
 
 ## 4. Initial supported formats
 
-P0:
+MVP:
 - Markdown;
 - plain text;
 - HTML.
 
-P1:
+After the MVP:
 - PDF with text extraction and page locators;
 - JSON and YAML structured records;
 - CSV/TSV with row/column locators;
 - Git repository documentation exports;
 - source adapters importing PCARA exports.
 
-P2:
+Later:
 - DOCX, XLSX, PPTX;
 - email and ticket exports;
 - image/PDF OCR;
@@ -86,7 +88,9 @@ A retrieval unit is a downstream search representation. It may be a paragraph, s
 
 Never treat chunk IDs as permanent knowledge identities. Rechunking may produce different retrieval units while the source evidence and claims remain stable.
 
-## 7. Claim extraction modes
+## 7. Claim extraction modes (conditional)
+
+Build this only if claims pass the decision test in `12-research-and-benchmark-plan.md`, section 7. Extraction and conflict detection are weaker on real text than on simple examples: a [published detector](https://arxiv.org/html/2611.41367) with 95.0% F1 on a sentence benchmark found 67.4% of real Wikipedia contradictions. Candidates therefore need review, and a missing conflict is never reported as “no conflict”.
 
 ### Deterministic extraction
 
@@ -127,45 +131,55 @@ Track at least:
 
 A successful process exit must not imply complete extraction. Reports must state what was not examined.
 
-## 9. Semantic source diff
+## 9. Comparing two revisions
 
-Compare two compiled source revisions in layers:
+### Section alignment (MVP)
 
-1. **Byte/content diff:** exact source changes.
-2. **Structure diff:** changed sections, tables, records, headings, metadata.
-3. **Evidence diff:** added, removed, modified, relocated, or unresolvable evidence spans.
-4. **Claim diff:** added, withdrawn, materially modified, unchanged, superseded, or uncertain claims.
-5. **Relationship diff:** conflict added/resolved, claim dependency changed, source authority/access changed.
+Alignment uses fixed rules and no model. Apply them in this order, and record the rule that matched:
 
-A semantic diff result must retain links to both old and new evidence. LLM-based similarity can suggest a match but must not silently declare equivalence.
+1. Same document, heading path and normalized text: `unchanged`.
+2. Same normalized text elsewhere, with exactly one possible match on each side: `moved`.
+3. Same document and heading path, different text: `edited`.
+4. Remaining sections whose text similarity is above a fixed threshold, with one clear best match: `edited`, with the new heading or document recorded.
+5. Several possible matches, or a score too close to the threshold: `unclear`.
+6. Remaining old sections: `removed`. Remaining new sections: `added`.
 
-### Diff result categories
+Repeated headings and repeated text are common. If a rule gives more than one match, use `unclear` and never pick the first. The similarity measure, threshold and normalization are versioned, and are set on development data before held-out data is used.
 
-- `cosmetic`: content changed but normalized evidence/claims appear unchanged.
-- `added`: new evidence/claim candidate.
-- `modified`: same logical claim with changed object/qualifier/scope.
-- `withdrawn`: prior evidence no longer exists or source is removed.
-- `superseded`: new source/claim explicitly replaces an older one.
-- `conflict_introduced`: a new candidate is inconsistent with an existing claim.
-- `conflict_resolved`: evidence or scope now explains/removes a conflict.
-- `authority_changed`: source trust or precedence metadata changed.
-- `access_changed`: effective permission changed.
-- `unknown`: no defensible mapping between old/new claim.
+Normalization may ignore line wrapping and repeated spaces. It may not ignore numbers, units, negation, letter case in identifiers, or code.
 
-## 10. Impact graph
+Each changed section shows the old and new text. Alignment says that text changed, not that its meaning did.
 
-The platform may maintain relational dependency edges:
+### Claim comparison (conditional)
 
-`SourceRevision → Evidence → Claim → RetrievalUnit → IndexArtifact → QueryCase → EvaluationRun → Release`
+If claims are built, they add `claim_added`, `claim_modified`, `claim_withdrawn`, `superseded`, `conflict_introduced`, `conflict_resolved` and `unknown` on top of section changes. Every result links to old and new evidence. A model can suggest a match but may not silently declare two claims equal.
 
-Edges must identify the derivation method and be removable/recomputable. Do not claim causal impact merely because two objects share a source. Impact analysis means “potentially affected,” not “proven answer regression.”
+## 10. Links that explain a finding
+
+Keep links between:
+
+- a changed section and the tests whose anchors point to it;
+- a test and the text returned for it;
+- returned text and the sections it came from.
+
+These links explain findings and list uncovered changes. **They do not choose which tests to run**, for two reasons:
+
+- Every test uses the index, so following links through the index selects every test.
+- A new document has no link to any test yet, so leaving the index out would miss it.
+
+A link means “potentially affected,” not “proven regression.”
 
 ## 11. Acceptance tests
 
-- Recompiling the same pinned input with deterministic mode yields identical normalized outputs and manifest, excluding explicitly nondeterministic metadata.
-- Every claim links to at least one valid evidence reference or is rejected/quarantined.
+MVP:
+- Reading the same input twice gives the same sections and hashes.
 - Source ranges resolve within the source revision.
-- Changing a numerical value produces a claim diff with old and new supporting evidence.
-- Removing a source produces a withdrawal/tombstone and impact report.
-- Moving a paragraph without changing meaning is not automatically treated as a new truth.
-- Incomplete extraction is surfaced and blocks strict release profiles when completeness is required.
+- Moving a paragraph without changing it is reported as `moved`, not `edited`.
+- Changing one number is reported as `edited`, with both values shown.
+- Two identical sections that cannot be told apart are `unclear`.
+- A new document is listed as `added` even though no test refers to it.
+- Incomplete reading is reported and prevents a pass where the affected text is required.
+
+If claims are built:
+- Every claim links to valid evidence or is rejected.
+- Removing a source withdraws its claims.
