@@ -188,3 +188,19 @@ fn real_dotproof_pack_fixture_verifies_and_audits() {
     assert!(report.returned_proofs_ok);
     assert!(report.all_proofs_ok);
 }
+
+#[test]
+fn margin_and_audit_plan_expose_boundary_risk() {
+    let pack = sample_pack();
+    let query = [10, 1, 0];
+    let margin = knowledgeops_pack::policy::retrieval_margin(&pack, &query, 2).unwrap();
+    // scores: c=21, a=20, d=19, b=10
+    assert_eq!(margin.kth_score, Some(20));
+    assert_eq!(margin.best_excluded_score, Some(19));
+    assert_eq!(margin.margin, Some(1));
+    let plan = knowledgeops_pack::policy::plan_retrieval_audit(&pack, &query, 2, 1, 1, 7).unwrap();
+    assert_eq!(plan.returned, vec!["c", "a"]);
+    assert_eq!(plan.boundary, vec!["d"]);
+    assert_eq!(plan.all_targets.len(), 4);
+    assert_eq!(plan.query_margin.as_deref(), Some("1"));
+}
