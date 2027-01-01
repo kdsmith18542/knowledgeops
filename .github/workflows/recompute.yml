@@ -1,0 +1,124 @@
+name: recompute
+
+# Recomputes the QuiltMesh example with DotProof through audit-start and audit-finish. It downloads the model, over a
+# gigabyte when it isn't cached, so it runs by hand or when a pull request touches a file below, and is not a required check.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/recompute.yml
+      - examples/quiltmesh-*
+      - src/dotproof.rs
+      - src/recompute.rs
+
+defaults:
+  run:
+    shell: bash # with pipefail, which the default lacks
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recompute-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MODEL_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  PACK: examples/quiltmesh-pack.json
+  ROOT: 5d89a92ab8a142e0ab926fff72c1678ba84f07f50aba8de7e80285b9169633c5
+
+jobs:
+  quiltmesh:
+    name: QuiltMesh example
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out DotProof
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kdsmith18542/dotproof
+          ref: 639536617d13ca97ad7b467de47dbfc09c66c993
+          path: target/dotproof
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: target/model
+          key: qwen3-embedding-0.6b-${{ env.MODEL_REVISION }}
+      - name: Download the model
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p target/model
+          for f in config.json tokenizer.json model.safetensors; do
+            curl -fsSL --retry 5 --retry-all-errors -o "target/model/$f" \
+              "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/$MODEL_REVISION/$f"
+          done
+      - name: Check the model files
+        working-directory: target/model
+        run: |
+          sha256sum --check --strict <<'EOF'
+          b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9  config.json
+          def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a  tokenizer.json
+          0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd  model.safetensors
+          EOF
+      - name: Build
+        run: |
+          cargo build --release --locked
+          dotnet build -c Release target/dotproof/tools/DotProof.Embed
+      - name: Pick entries
+        run: |
+          kops=target/release/kops-pack
+          mkdir -p target/audits
+          "$kops" audit-start --pack "$PACK" --root "$ROOT" --samples 4 --out target/audits/pack
+          "$kops" audit-start --pack "$PACK" --root "$ROOT" --samples 1 --out target/audits/search \
+            --query examples/quiltmesh-query.json --k 3 --boundary 0
+
+          # The same pack, published with one entry's vector copied from another.
+          jq -c '(.entries[] | select(.id == "qm-readme-1").vector) as $other
+            | .entries[] | {id, source, text, vector}
+            | if .id == "qm-license-1" then .vector = $other else . end' "$PACK" > target/swapped.jsonl
+          jq -r '.model | "--model-name", .name, "--weights-sha256", .weights_sha256, "--config-sha256", .config_sha256,
+            "--tokenizer-sha256", .tokenizer_sha256, "--arithmetic", .arithmetic, "--activation-bits", .activation_bits,
+            "--dimension", .dimension' "$PACK" > target/model-options
+          mapfile -t options < target/model-options
+          "$kops" build --entries target/swapped.jsonl --out target/swapped.json "${options[@]}"
+          "$kops" audit-start --pack target/swapped.json --root "$("$kops" root --pack target/swapped.json)" \
+            --samples 4 --out target/audits/swapped
+      - name: Recompute with DotProof
+        run: |
+          for audit in pack search swapped; do
+            dotnet run --no-build -c Release --project target/dotproof/tools/DotProof.Embed -- --model-dir target/model \
+              --texts "target/audits/$audit/texts.jsonl" --out "target/audits/$audit/vectors.jsonl"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audits
+          path: target/audits
+      - name: The example's vectors are DotProof's
+        run: |
+          finish() {
+            target/release/kops-pack audit-finish --pack "$PACK" --root "$ROOT" --challenge "target/audits/$1/challenge.json" \
+              --vectors "target/audits/$1/vectors.jsonl" "${@:2}" | tee "target/$1-report.json"
+          }
+          finish pack
+          jq -e '.verdict == "passed" and .equal == 4' target/pack-report.json
+          finish search --query examples/quiltmesh-query.json --claimed examples/quiltmesh-claimed.json
+          jq -e '.verdict == "passed" and .equal == 4 and (.returned | length) == 3' target/search-report.json
+      - name: A swapped vector is refused
+        if: ${{ !cancelled() }}
+        run: |
+          kops=target/release/kops-pack
+          if "$kops" audit-finish --pack target/swapped.json --root "$("$kops" root --pack target/swapped.json)" \
+            --challenge target/audits/swapped/challenge.json --vectors target/audits/swapped/vectors.jsonl > target/swapped-report.json
+          then
+            echo "::error::the audit passed"
+            exit 1
+          fi
+          cat target/swapped-report.json
+          jq -e '.verdict == "failed" and .different == ["qm-license-1"]' target/swapped-report.json

@@ -2,8 +2,8 @@
 //!
 //! The random-leaf formula is the standard sampling bound used by Amber
 //! (`1 - C(n-m, k) / C(n, k)`); returned-passage auditing is exact when the
-//! claimed top-k is checked against the committed pack. The targeted-hijack
-//! work extends these primitives with margin-aware sampling.
+//! claimed top-k is checked against the committed pack. Both apply to wrong
+//! vectors only when the checked entries are recomputed (see `recompute`).
 
 /// Probability that a uniform sample of `samples` leaves without replacement
 /// detects at least one corrupted leaf when `corrupted` of `entries` are bad.
@@ -59,7 +59,8 @@ pub fn required_leaf_samples(entries: usize, corrupted: usize, confidence: f64) 
 /// A single returned passage is checked exactly whenever it is returned; this
 /// helper documents the two-part guarantee for a targeted single-leaf hijack:
 /// a tampered returned passage is caught with probability 1, while a poisoned
-/// leaf that is not returned is only exposed to the random-leaf sample.
+/// leaf that is not returned is only exposed to the random-leaf sample. `entries`
+/// counts the entries that the sample is drawn from.
 pub fn targeted_hijack_detection(
     entries: usize,
     samples: usize,

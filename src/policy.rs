@@ -1,4 +1,3 @@
-use crate::bounds::leaf_detection_probability;
 use crate::pack::Pack;
 use crate::retrieval::{rank_entries, ties_beyond, CosineScore, RANKING};
 use serde::{Deserialize, Serialize};
@@ -46,7 +45,29 @@ pub struct AuditPlan {
     pub boundary: Vec<String>,
     pub sampled: Vec<String>,
     pub all_targets: Vec<String>,
-    pub leaf_detection_if_all_sampled: f64,
+    /// Entries that `sampled` was drawn from: all except the returned and
+    /// boundary ones.
+    pub random_population: usize,
+    /// The chance that the random samples include one bad entry of that
+    /// population, if its maker could not predict the seed. Null if the
+    /// population is empty. Entries must be recomputed to show that they are bad.
+    pub chance_samples_include_one_bad_entry: Option<f64>,
+}
+
+/// The ids of the exact top `k` and of the `boundary` entries ranked after them.
+/// Does not authenticate `pack`.
+pub(crate) fn searched_entries(
+    pack: &Pack,
+    query: &[i32],
+    k: usize,
+    boundary: usize,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    if k == 0 {
+        return Err("k must be at least 1".into());
+    }
+    let mut ids = rank_entries(pack, query)?.into_iter().map(|x| x.id);
+    let returned = ids.by_ref().take(k).collect();
+    Ok((returned, ids.take(boundary).collect()))
 }
 
 fn sample_indices(n: usize, k: usize, seed: u64) -> Vec<usize> {
@@ -70,8 +91,9 @@ fn sample_indices(n: usize, k: usize, seed: u64) -> Vec<usize> {
     out
 }
 
-/// Build a budgeted audit plan: always verify returned top-k, include a
-/// margin-boundary window, then add deterministic leaf samples from the rest.
+/// Build an audit plan: the returned top k, the entries just outside it, and
+/// samples of the rest chosen by `seed`. The margin is reported for information
+/// and does not affect the plan. [`crate::recompute`] carries out an audit.
 pub fn plan_retrieval_audit(
     pack: &Pack,
     query: &[i32],
@@ -80,56 +102,35 @@ pub fn plan_retrieval_audit(
     samples: usize,
     seed: u64,
 ) -> Result<AuditPlan, String> {
-    if k == 0 {
-        return Err("k must be at least 1".into());
-    }
     let margin = retrieval_margin(pack, query, k)?;
-    let all = rank_entries(pack, query)?;
-    let returned: Vec<String> = all.iter().take(k).map(|x| x.id.clone()).collect();
-    let boundary_ids: Vec<String> = all
-        .iter()
-        .skip(k)
-        .take(boundary)
-        .map(|x| x.id.clone())
+    let (returned, boundary) = searched_entries(pack, query, k, boundary)?;
+    let remaining: Vec<String> = rank_entries(pack, query)?
+        .into_iter()
+        .skip(returned.len() + boundary.len())
+        .map(|x| x.id)
         .collect();
-    let mut selected: HashSet<String> = returned
-        .iter()
-        .chain(boundary_ids.iter())
+    let sampled: Vec<String> = if remaining.is_empty() {
+        Vec::new()
+    } else {
+        sample_indices(remaining.len(), samples, seed)
+            .into_iter()
+            .map(|i| remaining[i].clone())
+            .collect()
+    };
+    let all_targets = [&returned, &boundary, &sampled]
+        .into_iter()
+        .flatten()
         .cloned()
         .collect();
-    let remaining: Vec<String> = all
-        .iter()
-        .map(|x| x.id.clone())
-        .filter(|id| !selected.contains(id))
-        .collect();
-    let mut sampled = Vec::new();
-    if !remaining.is_empty() && samples > 0 {
-        for idx in sample_indices(remaining.len(), samples, seed) {
-            let id = remaining[idx].clone();
-            if selected.insert(id.clone()) {
-                sampled.push(id);
-            }
-        }
-    }
-    let mut all_targets = Vec::new();
-    for id in returned
-        .iter()
-        .chain(boundary_ids.iter())
-        .chain(sampled.iter())
-    {
-        if !all_targets.contains(id) {
-            all_targets.push(id.clone());
-        }
-    }
-    let n = pack.entries.len();
-    let sampled_count = all_targets.len().min(n);
+    let chance = (!remaining.is_empty()).then(|| sampled.len() as f64 / remaining.len() as f64);
     Ok(AuditPlan {
         ranking: RANKING.into(),
         margin_at_least: margin.margin_at_least,
         returned,
-        boundary: boundary_ids,
+        boundary,
         sampled,
         all_targets,
-        leaf_detection_if_all_sampled: leaf_detection_probability(n, 1, sampled_count),
+        random_population: remaining.len(),
+        chance_samples_include_one_bad_entry: chance,
     })
 }

@@ -10,6 +10,13 @@
   `--password-env`. `keygen --unencrypted` writes a key without encryption.
 - Every command that requires `--root` accepts `--signature` with `--trust` instead, or
   as well. The pack format and existing pack roots do not change.
+- `audit-start` and `audit-finish`: audits that pick entries with fresh randomness and
+  compare vectors recomputed by DotProof with the pack exactly. They cover a whole pack or
+  one search result, including the query's vector when its text is given.
+- Library module `recompute`.
+- A `recompute` workflow that audits the QuiltMesh example with DotProof. Its four vectors
+  are equal bit for bit.
+- Query files can have a `text` beside `vector`.
 - Library module `signing`, whose `PackSignature::verify` returns a `TrustedRoot`.
 
 ### Security
@@ -47,6 +54,13 @@
 - `query`, `margin`, `audit-plan` and `audit-retrieval` output includes `ranking`. A
   claimed result that names a different ranking is refused.
 - Audit reports include `trusted_root`.
+- **Breaking:** `audit-plan` reports `random_population` and
+  `chance_samples_include_one_bad_entry` instead of `leaf_detection_if_all_sampled`, which
+  counted returned and boundary entries and overstated the chance of finding any other
+  entry. The picks for a given seed do not change.
+- `audit` and `audit-retrieval` reports include `vectors_recomputed`, which is always
+  `false`. `audit-plan` is no longer described as margin-aware, because the margin never
+  affected its picks.
 - Pivoted to **Exact Retrieval Certificates** for portable retrieval packs; the
   former RAG release-check specs, .NET check command and trials were removed
   from the moving tree and preserved in Git history (see [docs/history.md](docs/history.md)).

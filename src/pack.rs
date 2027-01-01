@@ -126,6 +126,10 @@ impl TrustedRoot {
     pub fn to_hex(&self) -> String {
         hex(&self.0)
     }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

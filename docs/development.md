@@ -7,12 +7,14 @@
 | `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, exact integer retrieval, audits, DotProof adapter and bounds |
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
+| `tests/recompute.rs` | Recomputed audits, with a stand-in for the model: false vectors, incomplete answers, picks and odds |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
 | `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
 | `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows |
+| `.github/workflows/recompute.yml` | Recomputes the QuiltMesh example with DotProof |
 | `.github/dependabot.yml` | Weekly grouped Cargo and GitHub Actions updates |
 
 ## Build and test
@@ -52,6 +54,37 @@ cargo run --quiet -- build --entries entries.jsonl --out pack.json \
   --tokenizer-sha256 def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a \
   --arithmetic dotproof-int/3 --activation-bits 16 --dimension 1024 --chunking manual-snippets-v1
 ```
+
+`.github/workflows/recompute.yml` recomputes the four vectors with DotProof on GitHub's
+runners, and all of them are equal bit for bit. The tests run without the model:
+`tests/recompute.rs` compares the stored vectors with the SHA-256 values that DotProof
+printed in that workflow, then uses them as DotProof's answers.
+
+## Recomputing with DotProof
+
+**On GitHub.** The `recompute` workflow audits the QuiltMesh pack and its example search
+through `audit-start`, `DotProof.Embed` and `audit-finish`, and checks that a copy of the
+pack with one swapped vector is refused. It runs when a pull request touches the workflow,
+`src/recompute.rs`, `src/dotproof.rs` or the QuiltMesh example files, and can be started by
+hand from the Actions page. It is not a required check. It pins a DotProof commit and the
+model's revision, and caches the model files.
+
+**On your machine.** An audit needs .NET and the model:
+
+1. Clone [DotProof](https://github.com/kdsmith18542/dotproof) and install the .NET 11 SDK.
+2. Download `config.json`, `tokenizer.json` and `model.safetensors` of
+   [Qwen3-Embedding-0.6B](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) at revision
+   `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3` into one folder outside this repository.
+   `DotProof.Embed` checks all three by SHA-256.
+3. Follow [Recomputed audits](../README.md#recomputed-audits) in the README. For the
+   fixture, `--samples 4` recomputes every entry.
+
+DotProof reports 24 to 29 seconds for 20 passages of 250 tokens on four CPU threads, without
+the time to load the model; older CPUs are slower. In the workflow, loading the model takes
+about 7 seconds and the four short QuiltMesh texts take 1.3 seconds.
+
+The hashes and settings in `src/recompute.rs` are those of `DotProof.Embed`. If DotProof
+changes its model or arithmetic, update them there.
 
 ## Signatures
 
