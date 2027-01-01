@@ -8,7 +8,8 @@ use knowledgeops_pack::pack::{
 };
 use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::retrieval::{
-    exact_top_k_with_ties, output_hits, verify_claimed_retrieval, ClaimedHit,
+    exact_top_k_with_ties, output_hits, parse_claimed, verify_claimed_retrieval, ClaimedHit,
+    RANKING,
 };
 use std::env;
 use std::fs;
@@ -70,6 +71,12 @@ fn parse_query(path: &PathBuf) -> Result<Vec<i32>, String> {
                 .ok_or_else(|| "query values must be int32".to_string())
         })
         .collect()
+}
+
+fn read_claimed(path: &PathBuf) -> Result<Vec<ClaimedHit>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("read claimed: {e}"))?;
+    let value = serde_json::from_slice(&bytes).map_err(|e| format!("parse claimed: {e}"))?;
+    parse_claimed(&value)
 }
 
 fn main() {
@@ -149,7 +156,11 @@ fn main() {
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
             let (hits, ties) = exact_top_k_with_ties(&pack, &query, k)?;
-            let out = serde_json::json!({"hits": output_hits(&hits), "ties_beyond_k": ties});
+            let out = serde_json::json!({
+                "ranking": RANKING,
+                "hits": output_hits(&hits),
+                "ties_beyond_k": ties,
+            });
             println!("{}", serde_json::to_string_pretty(&out).unwrap());
             Ok(())
         })(),
@@ -160,24 +171,10 @@ fn main() {
             let k = required(&args, "--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let claimed_bytes =
-                fs::read(required(&args, "--claimed")).map_err(|e| format!("read claimed: {e}"))?;
-            let claimed_value: serde_json::Value = serde_json::from_slice(&claimed_bytes)
-                .map_err(|e| format!("parse claimed: {e}"))?;
-            let claimed_items = claimed_value
-                .get("hits")
-                .and_then(|v| v.as_array())
-                .or_else(|| claimed_value.as_array())
-                .ok_or_else(|| "claimed must be a hit array or {\"hits\":[...]}".to_string())?;
-            let claimed: Vec<ClaimedHit> = claimed_items
-                .iter()
-                .cloned()
-                .map(serde_json::from_value)
-                .collect::<Result<_, _>>()
-                .map_err(|e| format!("parse claimed hits: {e}"))?;
+            let claimed = read_claimed(&PathBuf::from(required(&args, "--claimed")))?;
             match verify_claimed_retrieval(&pack, &trusted, &query, k, &claimed) {
                 Ok(()) => {
-                    println!("ok: claimed retrieval matches exact top-{k}");
+                    println!("ok: claimed retrieval matches exact top-{k} ({RANKING})");
                     Ok(())
                 }
                 Err(errors) => Err(errors.join("\n")),
@@ -225,21 +222,7 @@ fn main() {
             let k = required(&args, "--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let claimed_bytes =
-                fs::read(required(&args, "--claimed")).map_err(|e| format!("read claimed: {e}"))?;
-            let claimed_value: serde_json::Value = serde_json::from_slice(&claimed_bytes)
-                .map_err(|e| format!("parse claimed: {e}"))?;
-            let claimed_items = claimed_value
-                .get("hits")
-                .and_then(|v| v.as_array())
-                .or_else(|| claimed_value.as_array())
-                .ok_or_else(|| "claimed must be a hit array or {\"hits\":[...]}".to_string())?;
-            let claimed: Vec<ClaimedHit> = claimed_items
-                .iter()
-                .cloned()
-                .map(serde_json::from_value)
-                .collect::<Result<_, _>>()
-                .map_err(|e| format!("parse claimed hits: {e}"))?;
+            let claimed = read_claimed(&PathBuf::from(required(&args, "--claimed")))?;
             let samples = required(&args, "--samples")
                 .parse::<usize>()
                 .map_err(|e| format!("--samples: {e}"))?;
@@ -292,13 +275,7 @@ fn main() {
             let k = required(&args, "--k")
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
-            let m = retrieval_margin(&pack, &query, k)?;
-            let out = serde_json::json!({
-                "kth_score": m.kth_score.map(|v| v.to_string()),
-                "best_excluded_score": m.best_excluded_score.map(|v| v.to_string()),
-                "margin": m.margin.map(|v| v.to_string()),
-                "ties_beyond_k": m.ties_beyond_k,
-            });
+            let out = retrieval_margin(&pack, &query, k)?;
             println!("{}", serde_json::to_string_pretty(&out).unwrap());
             Ok(())
         })(),

@@ -1,5 +1,5 @@
 {
-  "format": "knowledgeops-exact-pack/0.2",
+  "format": "knowledgeops-exact-pack/0.3",
   "model": {
     "name": "Qwen3-Embedding-0.6B",
     "weights_sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
@@ -10,6 +10,7 @@
     "dimension": 1024
   },
   "vector_encoding": "int32-q16.16",
+  "ranking": "cosine-exact/1",
   "chunking": "manual-snippets-v1",
   "entries": [
     {

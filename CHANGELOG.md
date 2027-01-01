@@ -12,9 +12,10 @@
 
 ### Changed
 
-- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.2`. Format 0.1
-  packs are refused. Rebuild them with `build` from the original entries and the
-  same options, or recover the entries from a 0.1 pack you trust:
+- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.3`. Packs in
+  formats 0.1 and 0.2 are refused, and every pack root changes. Rebuild them with
+  `build` from the original entries and the same options, or recover the entries from
+  an old pack you trust:
   `jq -c '.entries[] | {id, source, text, vector}' old-pack.json > entries.jsonl`.
 - **Breaking:** `verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`,
   `margin` and `audit-plan` require `--root`. `build` prints the pack root, and the
@@ -23,6 +24,18 @@
   `audit_retrieval` take a `TrustedRoot`. `verify_leaf_proof` takes the pack
   header, a `TrustedRoot`, the entry and its proof. `check_consistency` keeps the
   previous self-check.
+- **Breaking:** results are ranked by exact cosine similarity instead of the raw dot
+  product, which favored longer vectors. Packs name the rule in `ranking`, and the
+  pack root covers it. Queries can return a different order, so regenerate claimed
+  results with `query`.
+- **Breaking:** a score is an object with `dot`, `entry_norm_squared` and
+  `query_norm_squared` instead of one number. Claimed results with the previous
+  scores are refused.
+- **Breaking:** `margin` reports `margin_at_least`, a lower bound on the cosine gap,
+  instead of `margin`. `audit-plan` reports it instead of `query_margin`.
+- **Breaking:** all-zero vectors are refused in packs and as queries.
+- `query`, `margin`, `audit-plan` and `audit-retrieval` output includes `ranking`. A
+  claimed result that names a different ranking is refused.
 - Audit reports include `trusted_root`.
 - Pivoted to **Exact Retrieval Certificates** for portable retrieval packs; the
   former RAG release-check specs, .NET check command and trials were removed
