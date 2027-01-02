@@ -7,6 +7,10 @@
 - A browser checker in `web/`: one HTML file that runs `verify`, `verify-certificate` and
   `verify-retrieval` as WebAssembly, without an installation or any connection.
   `web/build.py` builds it, and CI compares it with the command line in Chrome and Firefox.
+- A `publish-checker` workflow that puts the browser checker on GitHub Pages when started by hand.
+  It publishes only a page from `main` that passed the browser tests in the same run, and records
+  a signed attestation of its source.
+- The browser checker hides its form when another page shows it inside itself.
 - `Query::from_json` in the library reads a query file.
 - Pack files take about a quarter of the space. `build` writes the packed layout
   `knowledgeops-pack-file/1`, which stores each vector as a packed string and leaves out the

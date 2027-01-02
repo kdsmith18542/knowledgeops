@@ -316,13 +316,15 @@ signature. Without one of the two the page checks nothing. Both halves of a sign
 valid, as on the command line. The page says beside each answer what it does and does not
 show.
 
-The files are not uploaded: a content security policy blocks every connection from the page.
+The files are not uploaded: a content security policy blocks every connection from the page. It
+works only in its own tab, not inside another page.
 Files over 100 MB, and files that need more than 1 GB of memory to check, are refused. Use the
 command line for those. The page cannot make keys, signatures, packs or certificates, or audit
 a pack.
 
 Someone who changes the page can change its answers, so build it yourself or get it from a
-source you trust.
+source you trust. [Development](docs/development.md#publishing-it) describes how to publish the page
+on GitHub Pages and how to check a published copy.
 
 ### Importing vectors
 

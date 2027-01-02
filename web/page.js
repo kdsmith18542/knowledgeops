@@ -275,3 +275,10 @@ window.addEventListener("pageshow", () => {
   clear();
   showFields();
 });
+
+// Another page that shows this one inside itself could cover or relabel parts of it, so the
+// form works only in its own tab. Nothing outside the page can change what `top` is.
+if (window.top !== window) {
+  form.hidden = true;
+  add(form.parentElement, "p", "This page is inside another page, which could cover parts of it. Open it in its own tab to check files.", "notice");
+}
