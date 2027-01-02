@@ -19,7 +19,9 @@
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `web/` | The browser checker: `src/lib.rs` passes files to the checks, `page.*` and `worker.js` are the page, `build.py` builds it and `test.py` tests it |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
-| `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows, and the browser checker in Chrome and Firefox |
+| `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows, and the browser checker through `checker.yml` |
+| `.github/workflows/checker.yml` | Builds the browser checker and compares it with the command line in Chrome and Firefox |
+| `.github/workflows/publish-checker.yml` | Publishes the browser checker on GitHub Pages, when started by hand |
 | `.github/workflows/benchmark.yml` | Measures certificates on real texts embedded with DotProof |
 | `.github/workflows/recompute.yml` | Recomputes the QuiltMesh example with DotProof |
 | `.github/dependabot.yml` | Weekly grouped Cargo and GitHub Actions updates |
@@ -55,8 +57,57 @@ committed.
 needs a browser with its WebDriver: `chromedriver`, `geckodriver` or `WebKitWebDriver`. `--browser`
 names the browser's program if the driver does not find it.
 
-On a web server, also send `frame-ancestors 'none'` in a `Content-Security-Policy` header. A page
-cannot set that itself.
+On a web server, also send `frame-ancestors 'none'` in a `Content-Security-Policy` header if the
+server allows it. A page cannot set that itself. Without the header another site can show the page
+inside its own, so the page's script hides the form there and asks for a tab of its own.
+
+### Publishing it
+
+The `publish-checker` workflow puts the page on GitHub Pages. Merging a change does not publish
+it: the workflow runs only when someone with write access starts it, and it fails while Pages is
+off.
+
+Once, as an administrator of the repository:
+
+1. In **Settings > Pages**, set **Source** to **GitHub Actions**. Do not choose a branch, which
+   would publish the repository's files instead.
+2. In **Settings > Environments > github-pages**, check that `main` is the only branch that may
+   deploy. Add yourself as a required reviewer if every publication should wait for an approval.
+
+To publish or update the page, open **Actions > publish-checker**, choose **Run workflow** and
+keep `main` selected.
+
+- The workflow builds the page from that commit and runs the browser tests. Only the file that
+  passed them, from the same run, is deployed.
+- It does nothing on another branch. The environment rule in step 2 also holds against a branch
+  that changes the workflow. Pull requests and forks cannot start it.
+- Only the `publish` job can write to Pages, and it runs no code from this repository.
+- The last job downloads the published page and compares its SHA-256. If that job fails, the page
+  is already public and needs a look.
+- Running an old run again publishes that run's commit.
+
+To take the page down, choose **Unpublish site** in **Settings > Pages**.
+
+GitHub Pages cannot send a `frame-ancestors` header. All Pages sites of one account share one
+origin, so a page in another repository of the same account could open this one and change what it
+shows. Publish nothing there that you do not trust.
+
+### Checking a published copy
+
+The workflow's summary shows the SHA-256 of the page. GitHub also keeps a signed attestation that
+names the commit and workflow that made it:
+
+```sh
+curl -fsSo checker.html "$ADDRESS"
+gh attestation verify checker.html --repo kdsmith18542/knowledgeops \
+  --signer-workflow kdsmith18542/knowledgeops/.github/workflows/publish-checker.yml \
+  --source-ref refs/heads/main
+```
+
+`ADDRESS` is the page's address. Use `curl`, because a browser's **Save page as** can change the
+file. To depend less on GitHub, build the same commit with `python3 web/build.py` on x64 Linux and
+compare the hashes. Both show what the server sent to `curl`. To be sure of the page you use, open
+the file you checked.
 
 ## Real fixture
 

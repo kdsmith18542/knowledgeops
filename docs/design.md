@@ -492,8 +492,12 @@ values and lists are cut, with a note of how much is missing.
 it. The page does not compute a root for a pack that comes without one, since that root would
 match any pack.
 
+**Other sites.** A site that shows the page inside its own could cover or relabel parts of it. It
+could not read the files or the answer. The page hides its form when it is not in its own tab.
+
 **Trust.** The page is as trustworthy as its source. Whoever serves it can replace it, and it
-cannot show its own authenticity.
+cannot show its own authenticity. [Development](development.md#checking-a-published-copy) explains
+how to compare a published copy with the source.
 
 **WebAssembly limits.** Counts and sizes are 32-bit there. A file or `k` with a number of 2^32 or
 more is refused by the page, even where the command line accepts it.

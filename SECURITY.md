@@ -58,7 +58,10 @@ reports at this stage include:
   the worst case it holds as many vectors as the pack. `audit-start`/`audit-finish`
   recompute embeddings only for picked entries.
 - The browser checker is as trustworthy as the place it came from. Whoever serves or changes the
-  file can make it accept anything, and browser extensions can read and change any page.
+  file can make it accept anything, and browser extensions can read and change any page. Before
+  relying on a copy from a web address, [compare it with the source](docs/development.md#checking-a-published-copy).
+- Files chosen in the browser checker stay on the device, but a web server that supplies the page
+  sees that it was requested and from which network address.
 - Signatures carry no date, and a publisher's older pack keeps a valid signature. A
   checker who needs the current version must learn its root from the publisher.
 - Encryption protects a private key file only while it is stored. Anyone who gets the

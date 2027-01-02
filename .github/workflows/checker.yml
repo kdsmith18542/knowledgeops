@@ -1,0 +1,55 @@
+name: checker
+
+# Builds the browser checker, compares it with the command line in two browsers, and keeps that same file. ci.yml calls
+# this for every change, and publish-checker.yml calls it for the page that it publishes. It has no permission to publish.
+on:
+  workflow_call:
+    outputs:
+      sha256:
+        description: SHA-256 of the page that passed
+        value: ${{ jobs.checker.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  checker:
+    name: Build and compare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.site.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the page
+        run: python3 web/build.py
+      - name: Build it again in another folder and compare
+        run: |
+          git worktree add --quiet "$RUNNER_TEMP/again"
+          python3 "$RUNNER_TEMP/again/web/build.py"
+          cmp target/checker.html "$RUNNER_TEMP/again/target/checker.html"
+      - name: Build the command line
+        run: cargo build --locked
+      - name: Compare them in Chrome
+        run: python3 web/test.py --driver "$CHROMEWEBDRIVER/chromedriver"
+      - name: Compare them in Firefox
+        run: python3 web/test.py --driver "$GECKOWEBDRIVER/geckodriver"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checker
+          path: target/checker.html
+          if-no-files-found: error
+      - name: Lay out the site
+        id: site
+        run: |
+          mkdir target/site
+          cp target/checker.html target/site/index.html
+          sha256=$(sha256sum target/site/index.html | cut -d ' ' -f 1)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "SHA-256 of the browser checker: \`$sha256\`" >> "$GITHUB_STEP_SUMMARY"
+      # An artifact in the form that GitHub Pages takes. Uploading it does not publish it.
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: target/site

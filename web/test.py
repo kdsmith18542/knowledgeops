@@ -456,6 +456,28 @@ def check_page(browser, url, files):
     assert browser.wait(ANSWER)["errors"] == ["rejected", "rejected"]
 
 
+def check_served(browser, url, requests):
+    """What matters once the page has a public address."""
+    # A whole check asks the server for the page and nothing else.
+    browser.open("about:blank")
+    requests.clear()
+    browser.open(url)
+    fill(browser, "pack", {"pack": EXAMPLES / "quiltmesh-pack.json", "root": EXAMPLE_ROOT})
+    browser.click("#start")
+    assert browser.wait(ANSWER)["good"]
+    time.sleep(0.5)
+    assert requests == ["/knowledgeops/"], requests
+
+    # Inside another site's page it checks nothing and says why.
+    for frame in ("framed", "sandboxed"):
+        browser.open(url.replace("127.0.0.1", "localhost") + f"?{frame}")
+        browser.call("POST", "/frame", {"id": {ELEMENT: browser.find("iframe")}})
+        shown = browser.run("""return {
+          page: document.title, text: document.querySelector("main").innerText,
+          inputs: [...document.querySelectorAll("input, button")].filter((e) => e.checkVisibility()).length }""")
+        assert shown["page"] == "KnowledgeOps checker" and "in its own tab" in shown["text"] and shown["inputs"] == 0, shown
+
+
 def altered_pages(page, url):
     """The page with other data in place of its WebAssembly or its worker. Its policy stays."""
     text = page.read_text(encoding="utf-8")
@@ -479,10 +501,11 @@ def main():
     args = parser.parse_args()
     page = args.page.resolve()
 
-    pages = {}
+    pages, requests = {}, []
 
     class Pages(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            requests.append(self.path)
             found = pages.get(self.path)
             self.send_response(200 if found else 404)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -493,9 +516,12 @@ def main():
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
-    url = f"http://127.0.0.1:{server.server_port}/"
-    pages["/"] = page.read_bytes()
-    pages |= {f"/?{name}": text.encode() for name, text in altered_pages(page, url).items()}
+    url = f"http://127.0.0.1:{server.server_port}/knowledgeops/"
+    others = altered_pages(page, url)
+    others["framed"] = f'<!doctype html><iframe src="{url}"></iframe>'
+    others["sandboxed"] = f'<!doctype html><iframe sandbox="allow-scripts" src="{url}"></iframe>'
+    pages["/knowledgeops/"] = page.read_bytes()
+    pages |= {f"/knowledgeops/?{name}": text.encode() for name, text in others.items()}
     threading.Thread(target=server.serve_forever, daemon=True).start()
     browser = Browser(args.driver, args.browser)
     try:
@@ -506,6 +532,7 @@ def main():
             count, accepted = check_random_edits(browser, url, files, args.edits)
             print(f"{browser.name}: {count} random edits agree, {accepted} accepted by both")
             check_page(browser, url, files)
+            check_served(browser, url, requests)
             browser.open(page.as_uri())
             fill(browser, "pack", {"pack": EXAMPLES / "quiltmesh-pack.json", "root": EXAMPLE_ROOT})
             browser.click("#start")
