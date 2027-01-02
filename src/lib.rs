@@ -5,6 +5,7 @@ pub mod dotproof;
 pub mod index;
 pub mod merkle;
 pub mod pack;
+pub mod packed;
 pub mod policy;
 pub mod recompute;
 pub mod retrieval;

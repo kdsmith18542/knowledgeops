@@ -38,7 +38,7 @@ pub struct CosineScore {
 }
 
 /// Integers as decimal strings, because JSON readers may round large numbers.
-mod decimal {
+pub(crate) mod decimal {
     use serde::{de::Error, Deserialize, Deserializer, Serializer};
     use std::fmt::Display;
     use std::str::FromStr;

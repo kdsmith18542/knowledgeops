@@ -180,7 +180,7 @@ pub fn model_digest(model: &ModelBinding) -> [u8; 32] {
     hash_domain(MODEL_DOMAIN, &[&bytes])
 }
 
-fn vector_bytes(vector: &[i32]) -> Vec<u8> {
+pub(crate) fn vector_bytes(vector: &[i32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(vector.len() * 4);
     for value in vector {
         out.extend_from_slice(&value.to_le_bytes());
@@ -196,20 +196,20 @@ pub(crate) fn vector_sha256(vector: &[i32]) -> String {
     ))
 }
 
-fn corpus_leaf(id: &str, source: &str, text: &str) -> [u8; 32] {
+pub(crate) fn corpus_leaf(id: &str, source: &str, text: &str) -> [u8; 32] {
     hash_domain(
         CORPUS_LEAF_DOMAIN,
         &[id.as_bytes(), source.as_bytes(), text.as_bytes()],
     )
 }
 
-fn vector_leaf(id: &str, model: &ModelBinding, vector: &[i32]) -> [u8; 32] {
+pub(crate) fn vector_leaf(id: &str, model: &ModelBinding, vector: &[i32]) -> [u8; 32] {
     let md = model_digest(model);
     let vb = vector_bytes(vector);
     hash_domain(VECTOR_LEAF_DOMAIN, &[id.as_bytes(), &md, &vb])
 }
 
-fn entry_leaf(corpus: [u8; 32], vector: [u8; 32]) -> [u8; 32] {
+pub(crate) fn entry_leaf(corpus: [u8; 32], vector: [u8; 32]) -> [u8; 32] {
     hash_domain(ENTRY_LEAF_DOMAIN, &[&corpus, &vector])
 }
 
@@ -304,7 +304,7 @@ pub fn build_pack(
 }
 
 const NO_ENTRIES: &str = "pack has no entries";
-const EMPTY_ID: &str = "entry id is empty";
+pub(crate) const EMPTY_ID: &str = "entry id is empty";
 
 fn check_model(model: &ModelBinding) -> Vec<String> {
     let mut errors = Vec::new();

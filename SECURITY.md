@@ -50,10 +50,11 @@ reports at this stage include:
 - A compact top-k certificate is checked against the pruning-index bounds committed by
   the trusted pack root. Full `verify` recomputes the index from the entries and rejects
   a mismatch, but a standalone compact verifier cannot recompute those bounds without
-  the entries. A compact certificate shows retrieval correctness relative to the
-  committed pack, not embedding fidelity or truthfulness, and its size is not bounded
-  in the worst case. `audit-start`/`audit-finish` recompute embeddings only for picked
-  entries.
+  the entries. For entries that were not returned, a certificate shows the id and vector
+  but not the source or text, only their hash. A compact certificate shows retrieval
+  correctness relative to the committed pack, not embedding fidelity or truthfulness. In
+  the worst case it holds as many vectors as the pack. `audit-start`/`audit-finish`
+  recompute embeddings only for picked entries.
 - Signatures carry no date, and a publisher's older pack keeps a valid signature. A
   checker who needs the current version must learn its root from the publisher.
 - Encryption protects a private key file only while it is stored. Anyone who gets the
