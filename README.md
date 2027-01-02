@@ -37,10 +37,12 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 - **Margins and audit plans:** `margin` computes the exact top-k boundary margin, and
   `audit-plan` previews the returned, boundary and random parts of a search audit
   (`src/policy.rs`).
+- **Browser checker:** one HTML file that checks packs, signatures, certificates and search
+  results without an installation; see [Checking in a browser](#checking-in-a-browser).
 - **Benchmark:** certificates measured on 1,069 real texts with DotProof vectors. They save
   little there; see [Certificates on real texts](benchmarks/real-texts/README.md).
-- **Next:** smaller certificates for real texts, QuiltMesh lease integration, benchmarks against
-  other projects and WASM packaging.
+- **Next:** smaller certificates for real texts, QuiltMesh lease integration and benchmarks against
+  other projects.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -289,6 +291,39 @@ A certificate does not show that the vectors are the model's output; use a
 root; `verify` recomputes the index from the full pack and rejects a mismatch. See
 [Design](docs/design.md#compact-top-k-certificates).
 
+### Checking in a browser
+
+`web/` holds a page that runs `verify`, `verify-certificate` and `verify-retrieval` in a
+browser. It is the same Rust code, compiled to WebAssembly, in one HTML file. Build it with
+Python 3 and [rustup](https://rustup.rs/), which installs the compiler version that the page
+needs:
+
+```sh
+python3 web/build.py
+```
+
+Open `target/checker.html` in a browser. On a phone, or if the browser does not open local
+pages, serve the folder and open <http://localhost:8000/checker.html>:
+
+```sh
+python3 -m http.server --directory target
+```
+
+Each run of the `ci` workflow also keeps the built page as `checker`.
+
+Choose the files, then enter the pack root or choose the publisher's public key with the
+signature. Without one of the two the page checks nothing. Both halves of a signature must be
+valid, as on the command line. The page says beside each answer what it does and does not
+show.
+
+The files are not uploaded: a content security policy blocks every connection from the page.
+Files over 100 MB, and files that need more than 1 GB of memory to check, are refused. Use the
+command line for those. The page cannot make keys, signatures, packs or certificates, or audit
+a pack.
+
+Someone who changes the page can change its answers, so build it yourself or get it from a
+source you trust.
+
 ### Importing vectors
 
 Existing DotProof embedding JSONL + text JSONL can be joined with:
@@ -334,7 +369,7 @@ entries in id order, and `verify` refuses a pack that breaks any of these rules.
 - A compact certificate relies on the pruning-index bounds committed by the trusted pack
   root and does not recompute embeddings. Its size depends on how much of the index can be
   pruned. On the real texts measured so far it holds nearly as many vectors as the pack.
-- QuiltMesh lease integration and WebAssembly/MCP packaging are not implemented.
+- QuiltMesh lease integration and MCP packaging are not implemented.
 
 ## License
 

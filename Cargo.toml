@@ -8,6 +8,9 @@ license = "Apache-2.0"
 description = "Exact integer retrieval packs, commitments and audits for KnowledgeOps"
 publish = false
 
+[workspace]
+members = ["web"]
+
 [[bin]]
 name = "kops-pack"
 path = "src/main.rs"
@@ -32,3 +35,11 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# The browser checker, built by web/build.py.
+[profile.web]
+inherits = "release"
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true

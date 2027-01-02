@@ -1,0 +1,5 @@
+# The checker's bytes depend on the compiler, so its version is fixed.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["wasm32-unknown-unknown"]

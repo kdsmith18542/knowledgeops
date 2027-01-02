@@ -82,6 +82,7 @@ Implemented:
 - compact exact top-k certificates with authenticated pruning bounds
   (`certify`, `verify-certificate`, `src/index.rs`, `src/packed.rs`,
   `src/certificate.rs`);
+- a page that runs the checks in a browser (see [Browser checker](#browser-checker));
 - `convert` and `entries`, which move a pack to the packed file layout and print its entries.
 
 Not yet implemented:
@@ -90,7 +91,7 @@ Not yet implemented:
   [Compact top-k certificates](#compact-top-k-certificates));
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
-- WebAssembly/MCP packaging.
+- MCP packaging.
 
 ## Pack rules
 
@@ -464,6 +465,38 @@ vectors, not that those vectors match the named embedding model (use
 an authenticated-search/pruning construction related to authenticated nearest-neighbor
 work (V3DB, VISTA, VIDA) and `ultrafine`'s deterministic exact-search pruning; it is
 not claimed as a new generic authenticated-NN primitive.
+
+## Browser checker
+
+Source: `web/`. The page runs `verify`, `verify-certificate` and `verify-retrieval`.
+
+**One implementation.** `web/src/lib.rs` passes the bytes of the chosen files to the functions
+that the command line uses, and returns their answer with the facts to show. The page's script
+decides nothing about a file. A pass needs a report that says so, and a check that stops early,
+for example from lack of memory, is shown as not verified. Key generation and signing are not in
+the WebAssembly module.
+
+**One file.** `web/build.py` puts the page, its script and the module into one HTML file. It
+works from a web server or a local folder, and one hash identifies it.
+
+**Isolation.** The content security policy allows the page's own script and style by hash, and
+workers that the page creates. Everything else is blocked, including all connections, images,
+frames and form targets. Each check runs in a new worker with at most 1 GiB of memory, so a
+hostile file cannot freeze the page or affect a later check, and the user can stop it.
+
+**Untrusted text.** Texts, ids and error messages are inserted as text, never as markup.
+Control characters and characters that change the direction of text are shown as codes. Long
+values and lists are cut, with a note of how much is missing.
+
+**Answers.** An answer belongs to the inputs that were checked, and changing any of them removes
+it. The page does not compute a root for a pack that comes without one, since that root would
+match any pack.
+
+**Trust.** The page is as trustworthy as its source. Whoever serves it can replace it, and it
+cannot show its own authenticity.
+
+**WebAssembly limits.** Counts and sizes are 32-bit there. A file or `k` with a number of 2^32 or
+more is refused by the page, even where the command line accepts it.
 
 ## Quick start
 

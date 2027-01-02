@@ -25,6 +25,8 @@ reports at this stage include:
   commitments, pack signatures, key files, authenticated pruning bounds, compact top-k
   certificates, exact integer retrieval, sampling audits or claimed-retrieval verification
 - tampering, scale or denial-of-service issues in the prototype CLI
+- answers of the browser checker in `web/` that differ from the command line or claim more than
+  was checked, and ways for a file to run code in the page or connect from it
 - broken repository checks or CI workflows that could be bypassed
 - misleading claims about implemented or verified behavior
 
@@ -55,6 +57,8 @@ reports at this stage include:
   correctness relative to the committed pack, not embedding fidelity or truthfulness. In
   the worst case it holds as many vectors as the pack. `audit-start`/`audit-finish`
   recompute embeddings only for picked entries.
+- The browser checker is as trustworthy as the place it came from. Whoever serves or changes the
+  file can make it accept anything, and browser extensions can read and change any page.
 - Signatures carry no date, and a publisher's older pack keeps a valid signature. A
   checker who needs the current version must learn its root from the publisher.
 - Encryption protects a private key file only while it is stored. Anyone who gets the

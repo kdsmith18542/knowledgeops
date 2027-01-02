@@ -129,6 +129,19 @@ fn verify_is_as_strict_as_build() {
     }
 }
 
+/// Only the indented file layout can state vectors of different lengths.
+#[test]
+fn vectors_of_different_lengths_are_refused() {
+    for (entry, change) in [(0, 1), (0, -1), (1, 1), (1, -1)] {
+        let mut pack = pack();
+        let root = own_root(&pack);
+        let vector = &mut pack.entries[entry].vector;
+        vector.resize(vector.len().wrapping_add_signed(change), 1);
+        let errors = verify_pack(&pack, &root).unwrap_err().join("\n");
+        assert!(errors.contains("vector length"), "{errors}");
+    }
+}
+
 #[test]
 fn an_inclusion_proof_needs_an_id_and_valid_model_hashes() {
     let edits: [fn(&mut Pack); 2] = [
