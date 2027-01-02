@@ -8,11 +8,10 @@
 //! a given query. A certificate can therefore prune a whole subtree when that
 //! upper bound is strictly below the k-th score.
 
-use crate::merkle::{hash_domain, hex, parse_hex};
-use crate::pack::{Entry, ModelBinding};
+use crate::merkle::hash_domain;
+use crate::pack::{vector_bytes, Entry, ModelBinding};
 use crate::retrieval::{norm_squared, CosineScore};
 use crate::wide::U384;
-use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
@@ -20,311 +19,97 @@ pub const INDEX_LEAF_DOMAIN: &str = "knowledgeops:index-leaf:v1";
 pub const INDEX_NODE_DOMAIN: &str = "knowledgeops:index-node:v1";
 pub const INDEX_EMPTY_DOMAIN: &str = "knowledgeops:index-empty:v1";
 
-pub const KIND_LEAF: &str = "leaf";
-pub const KIND_INTERNAL: &str = "internal";
-
-mod decimal_u128 {
-    use serde::{de::Error, Deserialize, Deserializer, Serializer};
-
-    pub fn serialize<S: Serializer>(value: &u128, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_str(value)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u128, D::Error> {
-        String::deserialize(d)?.parse().map_err(D::Error::custom)
-    }
-}
-
 /// One node of the authenticated pruning index.
 ///
 /// `min` and `max` are coordinate-wise bounds over every vector below the node.
 /// `min_norm_squared` and `max_norm_squared` bound the squared Euclidean norms.
-/// `min_id` is the lexicographically smallest entry id below the node.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct IndexNode {
-    pub hash: String,
-    /// `leaf` or `internal`.
-    pub kind: String,
-    pub count: usize,
-    pub min_id: String,
-    #[serde(with = "decimal_u128")]
-    pub min_norm_squared: u128,
-    #[serde(with = "decimal_u128")]
-    pub max_norm_squared: u128,
-    pub min: Vec<i32>,
-    pub max: Vec<i32>,
-    /// For a leaf, the entry leaf hash it commits to.
-    pub entry_leaf: Option<String>,
-    /// For an internal node, the child hashes.
-    pub left: Option<String>,
-    pub right: Option<String>,
-}
-
-fn encode_vector(vector: &[i32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(vector.len() * 4);
-    for value in vector {
-        out.extend_from_slice(&value.to_le_bytes());
-    }
-    out
+/// `min_id` is the lexicographically smallest entry id below the node. `hash`
+/// commits to all of them and to the entry leaf or the two child hashes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct IndexNode {
+    pub(crate) hash: [u8; 32],
+    pub(crate) count: usize,
+    pub(crate) min_id: String,
+    pub(crate) min_norm_squared: u128,
+    pub(crate) max_norm_squared: u128,
+    pub(crate) min: Vec<i32>,
+    pub(crate) max: Vec<i32>,
 }
 
 impl IndexNode {
-    fn leaf(entry: &Entry, entry_leaf: [u8; 32]) -> Self {
-        let norm = norm_squared(&entry.vector);
-        let mut node = Self {
-            hash: String::new(),
-            kind: KIND_LEAF.into(),
+    pub(crate) fn leaf(id: &str, vector: &[i32], entry_leaf: &[u8; 32]) -> Self {
+        let norm = norm_squared(vector);
+        Self {
+            hash: [0; 32],
             count: 1,
-            min_id: entry.id.clone(),
+            min_id: id.to_owned(),
             min_norm_squared: norm,
             max_norm_squared: norm,
-            min: entry.vector.clone(),
-            max: entry.vector.clone(),
-            entry_leaf: Some(hex(&entry_leaf)),
-            left: None,
-            right: None,
-        };
-        node.hash = hex(&node.compute_hash().expect("leaf fields are valid"));
-        node
+            min: vector.to_vec(),
+            max: vector.to_vec(),
+        }
+        .hashed(INDEX_LEAF_DOMAIN, &[entry_leaf])
     }
 
-    fn internal(left: &Self, right: &Self) -> Self {
-        let dimension = left.min.len();
-        assert_eq!(right.min.len(), dimension);
-        let min: Vec<i32> = left
-            .min
-            .iter()
-            .zip(&right.min)
-            .map(|(a, b)| (*a).min(*b))
-            .collect();
-        let max: Vec<i32> = left
-            .max
-            .iter()
-            .zip(&right.max)
-            .map(|(a, b)| (*a).max(*b))
-            .collect();
-        let mut node = Self {
-            hash: String::new(),
-            kind: KIND_INTERNAL.into(),
-            count: left
-                .count
-                .checked_add(right.count)
-                .expect("entry count fits in usize"),
-            min_id: left.min_id.clone().min(right.min_id.clone()),
+    /// The parent of two nodes with vectors of the same length. Its bounds follow
+    /// from the children, so nobody has to state them.
+    pub(crate) fn internal(left: &Self, right: &Self) -> Result<Self, String> {
+        debug_assert_eq!(left.min.len(), right.min.len());
+        let count = left
+            .count
+            .checked_add(right.count)
+            .ok_or_else(|| "index node count overflow".to_string())?;
+        let min = left.min.iter().zip(&right.min);
+        let max = left.max.iter().zip(&right.max);
+        Ok(Self {
+            hash: [0; 32],
+            count,
+            min_id: left.min_id.as_str().min(&right.min_id).to_owned(),
             min_norm_squared: left.min_norm_squared.min(right.min_norm_squared),
             max_norm_squared: left.max_norm_squared.max(right.max_norm_squared),
-            min,
-            max,
-            entry_leaf: None,
-            left: Some(left.hash.clone()),
-            right: Some(right.hash.clone()),
-        };
-        node.hash = hex(&node.compute_hash().expect("internal fields are valid"));
-        node
+            min: min.map(|(a, b)| *a.min(b)).collect(),
+            max: max.map(|(a, b)| *a.max(b)).collect(),
+        }
+        .hashed(INDEX_NODE_DOMAIN, &[&left.hash, &right.hash]))
     }
 
-    fn compute_hash(&self) -> Result<[u8; 32], String> {
+    /// An internal node known only by its stated fields and child hashes. The
+    /// fields mean nothing until the hash is found under a trusted index root.
+    pub(crate) fn stated(mut self, left: &[u8; 32], right: &[u8; 32]) -> Result<Self, String> {
+        if self.count < 2 {
+            return Err("pruned subtree count is less than 2".into());
+        }
+        if self.min_id.is_empty() {
+            return Err("pruned subtree min_id is empty".into());
+        }
+        if self.min_norm_squared == 0 {
+            return Err("pruned subtree min_norm_squared is zero".into());
+        }
+        if self.min_norm_squared > self.max_norm_squared {
+            return Err("pruned subtree min_norm_squared exceeds max_norm_squared".into());
+        }
+        self = self.hashed(INDEX_NODE_DOMAIN, &[left, right]);
+        Ok(self)
+    }
+
+    fn hashed(mut self, domain: &str, committed: &[&[u8; 32]]) -> Self {
         let count = (self.count as u64).to_le_bytes();
         let min_norm = self.min_norm_squared.to_le_bytes();
         let max_norm = self.max_norm_squared.to_le_bytes();
-        let min = encode_vector(&self.min);
-        let max = encode_vector(&self.max);
-        match self.kind.as_str() {
-            KIND_LEAF => {
-                let leaf = self
-                    .entry_leaf
-                    .as_deref()
-                    .and_then(parse_hex)
-                    .ok_or_else(|| "leaf node needs a 64-hex entry_leaf".to_string())?;
-                Ok(hash_domain(
-                    INDEX_LEAF_DOMAIN,
-                    &[
-                        &leaf,
-                        &count,
-                        self.min_id.as_bytes(),
-                        &min_norm,
-                        &max_norm,
-                        &min,
-                        &max,
-                    ],
-                ))
-            }
-            KIND_INTERNAL => {
-                let left = self
-                    .left
-                    .as_deref()
-                    .and_then(parse_hex)
-                    .ok_or_else(|| "internal node needs a 64-hex left hash".to_string())?;
-                let right = self
-                    .right
-                    .as_deref()
-                    .and_then(parse_hex)
-                    .ok_or_else(|| "internal node needs a 64-hex right hash".to_string())?;
-                Ok(hash_domain(
-                    INDEX_NODE_DOMAIN,
-                    &[
-                        &left,
-                        &right,
-                        &count,
-                        self.min_id.as_bytes(),
-                        &min_norm,
-                        &max_norm,
-                        &min,
-                        &max,
-                    ],
-                ))
-            }
-            other => Err(format!("unknown index node kind: {other:?}")),
-        }
+        let min = vector_bytes(&self.min);
+        let max = vector_bytes(&self.max);
+        let mut parts: Vec<&[u8]> = committed.iter().map(|hash| hash.as_slice()).collect();
+        parts.extend([
+            count.as_slice(),
+            self.min_id.as_bytes(),
+            &min_norm,
+            &max_norm,
+            &min,
+            &max,
+        ]);
+        self.hash = hash_domain(domain, &parts);
+        self
     }
-
-    fn canonical_hash(text: &str, what: &str) -> Result<(), String> {
-        let bytes =
-            parse_hex(text).ok_or_else(|| format!("{what} is not 64 hexadecimal digits"))?;
-        if hex(&bytes) != text {
-            return Err(format!("{what} is not lowercase hexadecimal"));
-        }
-        Ok(())
-    }
-
-    /// Check the node record, its shape for `dimension` and its committed hash.
-    pub(crate) fn validate(&self, expected_hash: &str, dimension: usize) -> Result<(), String> {
-        Self::canonical_hash(&self.hash, "index node hash")?;
-        if self.hash != expected_hash {
-            return Err(format!(
-                "index node hash {} does not match expected {expected_hash}",
-                self.hash
-            ));
-        }
-        if self.count == 0 {
-            return Err("index node count is zero".into());
-        }
-        if self.min_id.is_empty() {
-            return Err("index node min_id is empty".into());
-        }
-        if self.min.len() != dimension || self.max.len() != dimension {
-            return Err(format!(
-                "index node bounds have {} and {} dimensions, expected {dimension}",
-                self.min.len(),
-                self.max.len()
-            ));
-        }
-        for (i, (low, high)) in self.min.iter().zip(&self.max).enumerate() {
-            if low > high {
-                return Err(format!(
-                    "index node min {low} > max {high} at dimension {i}"
-                ));
-            }
-        }
-        if self.min_norm_squared == 0 {
-            return Err("index node min_norm_squared is zero".into());
-        }
-        if self.min_norm_squared > self.max_norm_squared {
-            return Err("index node min_norm_squared exceeds max_norm_squared".into());
-        }
-        match self.kind.as_str() {
-            KIND_LEAF => {
-                if self.count != 1 {
-                    return Err("leaf index node count is not 1".into());
-                }
-                if self.left.is_some() || self.right.is_some() {
-                    return Err("leaf index node has child hashes".into());
-                }
-                let entry_leaf = self
-                    .entry_leaf
-                    .as_deref()
-                    .ok_or_else(|| "leaf index node has no entry_leaf".to_string())?;
-                Self::canonical_hash(entry_leaf, "leaf index node entry_leaf")?;
-                if self.min != self.max {
-                    return Err("leaf index node min and max vectors differ".into());
-                }
-                let norm = norm_squared(&self.min);
-                if self.min_norm_squared != norm || self.max_norm_squared != norm {
-                    return Err("leaf index node norm does not match its vector".into());
-                }
-            }
-            KIND_INTERNAL => {
-                if self.count < 2 {
-                    return Err("internal index node count is less than 2".into());
-                }
-                if self.entry_leaf.is_some() {
-                    return Err("internal index node has an entry_leaf".into());
-                }
-                for (name, child) in [("left", &self.left), ("right", &self.right)] {
-                    let child = child
-                        .as_deref()
-                        .ok_or_else(|| format!("internal index node has no {name} hash"))?;
-                    Self::canonical_hash(child, &format!("index node {name} hash"))?;
-                }
-            }
-            other => return Err(format!("unknown index node kind: {other:?}")),
-        }
-        let computed = hex(&self.compute_hash()?);
-        if computed != self.hash {
-            return Err(format!(
-                "index node hash {} does not match its contents {computed}",
-                self.hash
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// Check that an internal node's bounds and links match its opened children.
-pub(crate) fn parent_matches_children(
-    parent: &IndexNode,
-    left: &IndexNode,
-    right: &IndexNode,
-) -> Result<(), String> {
-    if parent.kind != KIND_INTERNAL {
-        return Err("opened parent is not an internal index node".into());
-    }
-    if parent.left.as_deref() != Some(left.hash.as_str())
-        || parent.right.as_deref() != Some(right.hash.as_str())
-    {
-        return Err(format!(
-            "index node {} has child links that do not match its children",
-            parent.hash
-        ));
-    }
-    let count = left
-        .count
-        .checked_add(right.count)
-        .ok_or_else(|| "index node count overflow".to_string())?;
-    if count != parent.count {
-        return Err(format!(
-            "index node count {} does not match children sum {count}",
-            parent.count
-        ));
-    }
-    let min: Vec<i32> = left
-        .min
-        .iter()
-        .zip(&right.min)
-        .map(|(a, b)| (*a).min(*b))
-        .collect();
-    let max: Vec<i32> = left
-        .max
-        .iter()
-        .zip(&right.max)
-        .map(|(a, b)| (*a).max(*b))
-        .collect();
-    let min_id = left.min_id.as_str().min(right.min_id.as_str());
-    let min_norm = left.min_norm_squared.min(right.min_norm_squared);
-    let max_norm = left.max_norm_squared.max(right.max_norm_squared);
-    if parent.min != min
-        || parent.max != max
-        || parent.min_id != min_id
-        || parent.min_norm_squared != min_norm
-        || parent.max_norm_squared != max_norm
-    {
-        return Err(format!(
-            "index node {} bounds do not match its children",
-            parent.hash
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) enum BuiltNode {
@@ -360,7 +145,11 @@ fn build_node(entries: &[Entry], leaves: &[[u8; 32]], indices: &mut [usize]) -> 
     if indices.len() == 1 {
         let entry_index = indices[0];
         return BuiltNode::Leaf {
-            node: IndexNode::leaf(&entries[entry_index], leaves[entry_index]),
+            node: IndexNode::leaf(
+                &entries[entry_index].id,
+                &entries[entry_index].vector,
+                &leaves[entry_index],
+            ),
             entry_index,
         };
     }
@@ -396,7 +185,7 @@ fn build_node(entries: &[Entry], leaves: &[[u8; 32]], indices: &mut [usize]) -> 
     let (left_indices, right_indices) = indices.split_at_mut(middle);
     let left = build_node(entries, leaves, left_indices);
     let right = build_node(entries, leaves, right_indices);
-    let node = IndexNode::internal(left.node(), right.node());
+    let node = IndexNode::internal(left.node(), right.node()).expect("entry count fits in usize");
     BuiltNode::Internal {
         node,
         left: Box::new(left),
@@ -421,7 +210,7 @@ pub(crate) fn build_index_tree(entries: &[Entry], model: &ModelBinding) -> Optio
 /// even though `build` refuses to create one.
 pub fn index_root(entries: &[Entry], model: &ModelBinding) -> [u8; 32] {
     match build_index_tree(entries, model) {
-        Some(tree) => parse_hex(&tree.node().hash).expect("index node hash is 64 hex digits"),
+        Some(tree) => tree.node().hash,
         None => hash_domain(INDEX_EMPTY_DOMAIN, &[]),
     }
 }

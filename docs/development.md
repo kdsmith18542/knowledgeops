@@ -11,7 +11,7 @@
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
 | `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/refusals.rs` | Malformed packs, claims and command lines that must be refused |
-| `tests/certificate.rs` | Compact top-k certificates, bounds, refusals and the certificate CLI |
+| `tests/certificate.rs` | Compact top-k certificates, bounds, sizes, forgeries and the certificate CLI |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |

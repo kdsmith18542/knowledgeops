@@ -79,7 +79,8 @@ Implemented:
 - `margin` and `audit-plan` helpers for exact top-k boundary margins and
   returned/boundary/sampled audit target selection (`src/policy.rs`);
 - compact exact top-k certificates with authenticated pruning bounds
-  (`certify`, `verify-certificate`, `src/index.rs`, `src/certificate.rs`).
+  (`certify`, `verify-certificate`, `src/index.rs`, `src/packed.rs`,
+  `src/certificate.rs`).
 
 Not yet implemented:
 
@@ -340,8 +341,8 @@ show where a falsified entry is. `margin` and `audit-plan` report it for informa
 
 ## Compact top-k certificates
 
-Source: `src/index.rs` and `src/certificate.rs`. A certificate proves that a claimed
-ranking is the exact top-k for a trusted pack root and query without supplying every
+Source: `src/index.rs`, `src/packed.rs` and `src/certificate.rs`. A certificate proves
+that a claimed ranking is the exact top-k for a trusted pack root and query without supplying every
 entry. It uses authenticated bounds committed by the pack root.
 
 **Index.** Format 0.4 adds `index_root` to the pack header and root. It is the root
@@ -365,19 +366,53 @@ the minimum, and sum. If that dot bound is positive, divide by the square root o
 `min_norm_squared`; if negative, by the square root of `max_norm_squared`. The query
 norm cancels when comparing with the k-th score. Both sides are compared by squaring
 as exact 384-bit integers. A node can be pruned only when this bound is **strictly**
-below the k-th cosine, so ties at the boundary must be opened and their ids checked.
+below the k-th cosine, so ties at the boundary must be shown and their ids checked.
 
-**Certificate.** One JSON object (`knowledgeops-top-k-certificate/1`) holds the pack
+**Certificate.** One JSON object (`knowledgeops-top-k-certificate/2`) holds the pack
 header, the [claimed result](#claimed-results) (`knowledgeops-retrieval-claim/1`) and a
-proof tree. A pruned proof node carries only its committed index-node record; an
-opened internal node carries both children; an opened leaf carries the full entry. The
-verifier checks the header against the trusted root, checks the claim's root, query
-hash, `k` and ranking, walks the proof against `index_root`, checks every opened entry
-against the model and entry hashes and its index leaf, checks every hit's id, source
-and exact score, checks hit order and `ties_beyond_k`, checks every opened non-hit
-ranks after the k-th, checks every pruned node's bound is strictly below the k-th
-score, and checks that opened leaves plus pruned counts equal `entry_count`. It needs
-no pack file.
+proof tree. Each node of the tree is an object with one field:
+
+| Node | Contents |
+| --- | --- |
+| `branch` | its two child nodes, and nothing else |
+| `hit` | a returned entry: `id`, `source`, `text` and `vector` |
+| `entry` | one other entry: `id`, `vector` and `corpus_leaf`, the hash of its id, source and text |
+| `pruned` | a subtree of two or more entries: the child hashes `left` and `right`, `count`, `min_id`, both norm bounds, and the box as `min` and `span` (`max - min`) |
+
+The certificate leaves out everything that the checker can derive: the hashes, bounds and
+counts of branches, and the hashes and norms of entries.
+
+**Packed integers.** `vector`, `min` and `span` are base64 strings (`src/packed.rs`). The
+first byte is the width `w` of the largest integer in bits, and each integer follows in
+`w` bits, least significant bit first. Signed integers are first mapped from
+`0, -1, 1, -2, ...` to `0, 1, 2, 3, ...`. The number of integers is the model dimension in
+the authenticated header. Each vector has one encoding, and any other is refused. A number
+in a Qwen3-Embedding-0.6B vector takes fewer than four characters.
+
+**Verification.** The checker:
+
+1. checks the header against the trusted root, and the claim's root, query hash, `k` and
+   ranking;
+2. rebuilds every index node from the leaves of the proof up, and requires the hash at the
+   top to equal `index_root`, so no part of the proof can be changed, moved, left out or
+   repeated;
+3. requires the count at the top to equal `entry_count`;
+4. checks every hit's id, source and exact score against its entry, and the order of the
+   hits;
+5. computes the exact score of every other single entry, requires it to rank after the
+   k-th hit, and compares the number of equal scores with `ties_beyond_k`;
+6. requires the bound of every pruned subtree to be strictly below the k-th score.
+
+It needs no pack file. Format 1 certificates are refused; make them again with `certify`.
+
+**Size.** Each returned or other single entry costs one vector and each pruned subtree
+costs two. Distinct topics let whole subtrees be pruned. Bounding boxes are
+loose in many dimensions, so for loosely related texts almost nothing larger than a pair
+can be pruned, and the certificate holds about as many vectors as the pack. It is then
+smaller than the JSON pack only through packed integers and omitted texts, and saves
+nothing in vectors over a pack stored the same way. The header and claim take about 1 KB,
+so the certificate for a pack of one or two short entries can be larger than the pack. The
+README lists [measured sizes](../README.md#compact-top-k-certificates).
 
 **Trust and limits.** `verify` recomputes the index root from the full entries and
 rejects a mismatch, so a full pack check verifies the index construction. A compact
@@ -385,9 +420,7 @@ certificate checker has only the committed bounds from the trusted pack root: it
 checks that the proof uses those bounds correctly but cannot recompute the bounds
 without the entries. It proves retrieval correctness relative to the committed pack
 vectors, not that those vectors match the named embedding model (use
-[recomputed audits](#recomputed-audits) for that) or that the text is true. The
-certificate opens returned entries and tied boundary entries; its size depends on how
-much of the tree can be pruned, and there is no size bound in the worst case. This is
+[recomputed audits](#recomputed-audits) for that) or that the text is true. This is
 an authenticated-search/pruning construction related to authenticated nearest-neighbor
 work (V3DB, VISTA, VIDA) and `ultrafine`'s deterministic exact-search pruning; it is
 not claimed as a new generic authenticated-NN primitive.

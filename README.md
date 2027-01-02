@@ -229,17 +229,32 @@ cargo run --quiet -- verify-certificate --certificate /tmp/certificate.json --ro
   --query examples/quiltmesh-query.json --k 3
 ```
 
-The certificate carries the signed-root-authenticated pack header, the claimed result,
-the opened entries (returned hits and any ties) and pruned subtrees. Each pruned
-subtree has an authenticated bounding box and norm bounds committed by the pack's
-index root, and its exact integer cosine upper bound must be strictly below the
-k-th score. Opened entries are checked against the model, entry hashes and index
-leaf; every field of the claim is checked; and all entries must be covered by opened
-leaves or pruned subtrees. It can verify returned or opened entries' text and vector
-hashes, ranking, sources, scores and tie counts. It does not recompute embeddings;
-use a [recomputed audit](#recomputed-audits) for that. A compact verifier trusts the
-index bounds committed by the pack root; `verify` recomputes the index from the full
-pack and rejects a mismatch. See [Design](docs/design.md#compact-top-k-certificates).
+The certificate holds the pack header, the claimed result and a proof over the pack's
+index. The proof has the returned entries with their text, the id and vector of other
+entries that are checked one by one, and pruned subtrees. A pruned subtree has a bounding
+box and norm bounds, and its exact upper bound on the cosine must be strictly below the
+k-th score. The checker recomputes everything else from these parts, compares the result
+with the index root under the trusted pack root, and checks every field of the claim and
+that every entry is accounted for.
+
+The output is one line of JSON with packed vectors:
+
+| Pack | Vectors | Pack file | Certificate |
+| --- | --- | --- | --- |
+| QuiltMesh example, 4 entries, `k` = 3 | 1,024 numbers | 68,644 bytes | 16,924 bytes |
+| Synthetic, 2,000 entries in 20 tight topics, `k` = 5 | 1,024 numbers | 34.7 MB | 0.80 MB |
+| Synthetic, 1,000 loosely related entries, `k` = 5 | 1,024 numbers | 17.3 MB | 3.67 MB |
+
+Pruning works when the texts form distinct topics. When they do not, as in the last row,
+the certificate holds about as many vectors as the pack, and is smaller only because it
+packs them tightly and leaves out most texts. A pack stored in a similarly compact form
+would then be about as small. For a pack of one or two short entries, the certificate can
+be larger than the pack.
+
+A certificate does not show that the vectors are the model's output; use a
+[recomputed audit](#recomputed-audits) for that. It trusts the index bounds under the pack
+root; `verify` recomputes the index from the full pack and rejects a mismatch. See
+[Design](docs/design.md#compact-top-k-certificates).
 
 ### Importing vectors
 
@@ -285,7 +300,7 @@ entries in id order, and `verify` refuses a pack that breaks any of these rules.
 - `audit` and `audit-retrieval` check hashes, not embeddings.
 - A compact certificate relies on the pruning-index bounds committed by the trusted pack
   root and does not recompute embeddings. Its size depends on how much of the index can be
-  pruned; in the worst case it opens every entry.
+  pruned; in the worst case it holds as many vectors as the pack.
 - QuiltMesh lease integration and WebAssembly/MCP packaging are not implemented.
 
 ## License

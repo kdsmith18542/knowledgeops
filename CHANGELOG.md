@@ -7,9 +7,14 @@
 - Compact exact top-k certificates with authenticated pruning bounds:
   `certify` writes a certificate and `verify-certificate` checks it with only the
   certificate, query, `k` and a trusted root or signature, without the pack.
+- Certificates store nothing that the checker can derive and pack their integers. The
+  format is `knowledgeops-top-k-certificate/2`, and `certify` prints it on one line. The
+  QuiltMesh example's certificate takes 16,924 bytes instead of 339,873. Certificates in
+  format 1 are refused; make them again with `certify`. Packs, pack roots and signatures do
+  not change.
 - Authenticated pruning index in pack format 0.4. Its root (`index_root`) is committed
   by the pack root; full verification recomputes it from the entries. Library modules
-  `index` and `certificate`.
+  `index`, `packed` and `certificate`.
 - Publisher signatures over the pack root, using Ed25519 and ML-DSA-65 together.
   `keygen` creates a key and `sign` writes a detached signature file.
 - Private keys encrypted under a password with Argon2id and AES-256-GCM, chosen with

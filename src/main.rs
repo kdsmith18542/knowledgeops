@@ -628,7 +628,7 @@ fn main() {
                 .parse::<usize>()
                 .map_err(|e| format!("--k: {e}"))?;
             let certificate = TopKCertificate::prove(&pack, &query, k)?;
-            println!("{}", serde_json::to_string_pretty(&certificate).unwrap());
+            println!("{}", serde_json::to_string(&certificate).unwrap());
             Ok(())
         })(),
         "verify-certificate" => (|| {
