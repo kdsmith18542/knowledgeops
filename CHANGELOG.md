@@ -7,6 +7,7 @@
 - A browser checker in `web/`: one HTML file that runs `verify`, `verify-certificate` and
   `verify-retrieval` as WebAssembly, without an installation or any connection.
   `web/build.py` builds it, and CI compares it with the command line in Chrome and Firefox.
+- The browser checker is online at <https://kdsmith18542.github.io/knowledgeops/>.
 - A `publish-checker` workflow that puts the browser checker on GitHub Pages when started by hand.
   It publishes only a page from `main` that passed the browser tests in the same run, and records
   a signed attestation of its source.
