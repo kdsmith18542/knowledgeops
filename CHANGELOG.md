@@ -4,6 +4,9 @@
 
 ### Added
 
+- A benchmark of certificates on 1,069 real texts with DotProof vectors
+  ([results](benchmarks/real-texts/README.md)) and a `benchmark` workflow that repeats it. At
+  `k` = 5 a typical certificate takes 81% to 87% of the space of the pack with packed vectors.
 - Compact exact top-k certificates with authenticated pruning bounds:
   `certify` writes a certificate and `verify-certificate` checks it with only the
   certificate, query, `k` and a trusted root or signature, without the pack.

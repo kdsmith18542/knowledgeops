@@ -13,9 +13,12 @@
 | `tests/refusals.rs` | Malformed packs, claims and command lines that must be refused |
 | `tests/certificate.rs` | Compact top-k certificates, bounds, sizes, forgeries and the certificate CLI |
 | `tests/cli.rs` | `kops-pack` command tests |
+| `benchmarks/real-texts/` | Certificate sizes and times on real texts, and how to measure them again |
+| `examples/certificate-benchmark.rs` | The program that measures them |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
 | `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows |
+| `.github/workflows/benchmark.yml` | Measures certificates on real texts embedded with DotProof |
 | `.github/workflows/recompute.yml` | Recomputes the QuiltMesh example with DotProof |
 | `.github/dependabot.yml` | Weekly grouped Cargo and GitHub Actions updates |
 

@@ -1,0 +1,45 @@
+{
+  "processor": "AMD EPYC 9V74 80-Core Processor",
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "milliseconds": [
+    {
+      "build": 18.2,
+      "entries": 518,
+      "k": 5,
+      "pack": "rust",
+      "per_query": {
+        "certify": 35.7,
+        "check_with_pack_file": 34.2,
+        "check_with_packed_form": 22.5,
+        "search_in_a_checked_pack": 1.3,
+        "verify_certificate": 13.7
+      }
+    },
+    {
+      "build": 19.5,
+      "entries": 551,
+      "k": 5,
+      "pack": "health",
+      "per_query": {
+        "certify": 38.5,
+        "check_with_pack_file": 36.3,
+        "check_with_packed_form": 23.8,
+        "search_in_a_checked_pack": 1.4,
+        "verify_certificate": 11.7
+      }
+    },
+    {
+      "build": 39.0,
+      "entries": 1069,
+      "k": 5,
+      "pack": "both",
+      "per_query": {
+        "certify": 75.7,
+        "check_with_pack_file": 71.3,
+        "check_with_packed_form": 47.1,
+        "search_in_a_checked_pack": 2.6,
+        "verify_certificate": 21.7
+      }
+    }
+  ]
+}

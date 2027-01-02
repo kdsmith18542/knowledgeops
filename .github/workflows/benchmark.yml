@@ -1,0 +1,181 @@
+name: benchmark
+
+# Measures certificates on real texts embedded with DotProof. benchmarks/real-texts/README.md explains it. It takes
+# about 35 minutes of machine time, so it runs by hand or when a pull request touches a file below, and is not a
+# required check.
+on:
+  workflow_dispatch:
+    inputs:
+      dotproof_commit:
+        description: DotProof commit to embed with, in place of DOTPROOF_COMMIT
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/benchmark.yml
+      - benchmarks/**
+      - examples/certificate-benchmark.rs
+
+defaults:
+  run:
+    shell: bash # with pipefail, which the default lacks
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTPROOF_COMMIT: 639536617d13ca97ad7b467de47dbfc09c66c993
+  MODEL_REVISION: 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+  RUST_COMMIT: 45db38490b51c5c063087e67dcb1ad35cbd4561f
+  MEDQUAD_COMMIT: 577bd37b96c02d1833b2c9eed2de9f96964e96cb
+
+jobs:
+  inputs:
+    name: Texts and model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      dotproof: ${{ steps.dotproof.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose the DotProof commit
+        id: dotproof
+        env:
+          CHOSEN: ${{ inputs.dotproof_commit }}
+        run: |
+          commit=${CHOSEN:-$DOTPROOF_COMMIT}
+          [[ $commit =~ ^[0-9a-f]{40}$ ]] || { echo "::error::dotproof_commit must be a full commit hash"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Check out Rust's error explanations
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rust-lang/rust
+          ref: ${{ env.RUST_COMMIT }}
+          path: target/rust
+          sparse-checkout: |
+            compiler/rustc_error_codes/src/error_codes
+            tests/ui/error-codes
+          persist-credentials: false
+      - name: Check out MedQuAD
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: abachaa/MedQuAD
+          ref: ${{ env.MEDQUAD_COMMIT }}
+          path: target/medquad
+          sparse-checkout: 7_SeniorHealth_QA
+          persist-credentials: false
+      - name: Write the texts and queries
+        run: |
+          python3 -I benchmarks/real-texts/prepare.py --rust target/rust --medquad target/medquad --out target/texts
+          cmp target/texts/queries.jsonl benchmarks/real-texts/queries.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: texts
+          path: target/texts
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: target/model
+          key: qwen3-embedding-0.6b-${{ env.MODEL_REVISION }}
+      - name: Download the model
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p target/model
+          for f in config.json tokenizer.json model.safetensors; do
+            curl -fsSL --retry 5 --retry-all-errors -o "target/model/$f" \
+              "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/$MODEL_REVISION/$f"
+          done
+
+  embed:
+    name: Embed, part ${{ matrix.part }}
+    needs: inputs
+    strategy:
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out DotProof
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kdsmith18542/dotproof
+          ref: ${{ needs.inputs.outputs.dotproof }}
+          path: dotproof
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/model
+          key: qwen3-embedding-0.6b-${{ env.MODEL_REVISION }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: texts
+          path: texts
+      # DotProof.Embed checks the model files by SHA-256.
+      - name: Embed
+        run: |
+          lscpu | grep 'Model name'
+          mkdir -p vectors
+          dotnet run -c Release --project dotproof/tools/DotProof.Embed -- --model-dir target/model \
+            --texts texts/embed.jsonl --shard "${{ matrix.part }}/8" --out "vectors/${{ matrix.part }}.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vectors-${{ matrix.part }}
+          path: vectors
+
+  measure:
+    name: Measure
+    needs: [inputs, embed]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DOTPROOF_USED: ${{ needs.inputs.outputs.dotproof }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: texts
+          path: target/texts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: vectors-*
+          path: target/vectors
+          merge-multiple: true
+      - name: Measure
+        run: |
+          processor=$(lscpu | sed -n 's/^Model name: *//p')
+          cat target/vectors/*.jsonl > target/vectors.jsonl
+          cargo run --release --locked --example certificate-benchmark -- \
+            target/texts/texts.jsonl target/texts/queries.jsonl target/vectors.jsonl "$DOTPROOF_USED" target/results
+          jq --arg processor "$processor" --arg compiler "$(rustc --version)" \
+            '{processor: $processor, compiler: $compiler, milliseconds: .}' target/results/timings.json > target/timings.json
+          mv target/timings.json target/results/
+          cat target/results/timings.json target/results/sizes.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results
+          path: |
+            target/results
+            target/vectors.jsonl
+      - name: Compare with the recorded results
+        run: |
+          recorded=benchmarks/real-texts/sizes.json
+          if [ "$(jq -r .vectors_sha256 "$recorded")" = "$(jq -r .vectors_sha256 target/results/sizes.json)" ]; then
+            echo "Every vector equals the recorded run's, bit for bit." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Some vectors differ from the recorded run's." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # Another DotProof commit may give other vectors. The recorded one must not.
+          if [ "$DOTPROOF_USED" = "$(jq -r .dotproof_commit "$recorded")" ]; then
+            diff "$recorded" target/results/sizes.json
+          fi

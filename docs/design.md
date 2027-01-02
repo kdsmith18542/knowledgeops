@@ -84,6 +84,8 @@ Implemented:
 
 Not yet implemented:
 
+- certificates that are much smaller than the pack on real texts (see **Size** under
+  [Compact top-k certificates](#compact-top-k-certificates));
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
 - WebAssembly/MCP packaging.
@@ -413,6 +415,12 @@ smaller than the JSON pack only through packed integers and omitted texts, and s
 nothing in vectors over a pack stored the same way. The header and claim take about 1 KB,
 so the certificate for a pack of one or two short entries can be larger than the pack. The
 README lists [measured sizes](../README.md#compact-top-k-certificates).
+
+On [real texts](../benchmarks/real-texts/README.md) the median certificate at `k` = 5 takes 81% to
+87% of the space of the pack with packed vectors, for one subject and for distinct topics alike. Most
+subtrees that can be pruned there are pairs, which save nothing. Bounds on single
+entries, such as a committed rounded copy of each vector with its rounding error, could save more. They
+would need a new pack format.
 
 **Trust and limits.** `verify` recomputes the index root from the full entries and
 rejects a mismatch, so a full pack check verifies the index construction. A compact
