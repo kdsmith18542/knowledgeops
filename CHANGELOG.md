@@ -4,9 +4,18 @@
 
 ### Added
 
+- Pack files take about a quarter of the space. `build` writes the packed layout
+  `knowledgeops-pack-file/1`, which stores each vector as a packed string and leaves out the
+  hashes that follow from an entry's content. On 1,069 real texts the file takes 4.78 MB
+  instead of 18.90 MB. Pack roots and signatures do not change. Files in the earlier indented
+  layout are still read.
+- `convert` writes an existing pack in the packed layout, and `entries` prints a pack's
+  entries as JSON lines that `build` accepts.
+- Library module `pack_file`, with `Pack::from_json` and `Pack::to_json`, and
+  `Pack::raw_entries`.
 - A benchmark of certificates on 1,069 real texts with DotProof vectors
   ([results](benchmarks/real-texts/README.md)) and a `benchmark` workflow that repeats it. At
-  `k` = 5 a typical certificate takes 81% to 87% of the space of the pack with packed vectors.
+  `k` = 5 a typical certificate takes 81% to 87% of the space of the pack file.
 - Compact exact top-k certificates with authenticated pruning bounds:
   `certify` writes a certificate and `verify-certificate` checks it with only the
   certificate, query, `k` and a trusted root or signature, without the pack.
@@ -43,6 +52,14 @@
 
 ### Changed
 
+- **Breaking:** builds from before the packed layout cannot read the files that `build` and
+  `convert` write; update them first. Programs that read a pack's JSON directly find the
+  header under `header` and vectors as strings. Use `entries` or `Pack::from_json` instead
+  of reading the JSON.
+- **Breaking:** a pack file with an unknown field is refused, in either layout, and so is an
+  unknown field in a certificate's header. Previously they were ignored.
+- **Breaking:** `save_pack` refuses a pack with an entry that does not match its own hashes or
+  the model's dimension.
 - **Breaking:** `query` writes a claim in the format `knowledgeops-retrieval-claim/1`, which
   names the pack root, the query vector's hash and `k` besides the ranking and hits.
   `verify-retrieval`, `audit-retrieval` and `audit-finish` accept only this format and check
@@ -62,8 +79,9 @@
 - **Breaking:** the pack format is now `knowledgeops-exact-pack/0.4`. Packs in
   formats 0.1, 0.2 and 0.3 are refused, and every pack root changes because the root
   now includes `index_root`. Rebuild them with `build` from the original entries and
-  the same options, or recover the entries from an old pack you trust:
+  the same options, or recover the entries from a pack you trust in one of these formats:
   `jq -c '.entries[] | {id, source, text, vector}' old-pack.json > entries.jsonl`.
+  For a pack in format 0.4, use `entries`.
 - **Breaking:** `verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`,
   `margin` and `audit-plan` require `--root`. `build` prints the pack root, and the
   new `root` command prints it for an existing pack.

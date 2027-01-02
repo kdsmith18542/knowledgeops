@@ -22,7 +22,8 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
   deterministic tie-break; `verify`, `verify-retrieval`, `audit` and
   `audit-retrieval`, which check hashes, proofs and ranking; compact exact top-k
   certificates (`certify` and `verify-certificate`) verified without the pack; and
-  `import-dotproof` for DotProof's base64 little-endian int32 JSONL output.
+  `import-dotproof` for DotProof's base64 little-endian int32 JSONL output. Pack files
+  store vectors as packed strings.
 - **Recomputed audits:** `audit-start` picks entries at random and writes their texts for
   DotProof, and `audit-finish` compares the recomputed vectors with the pack exactly
   (`src/recompute.rs`).
@@ -112,8 +113,8 @@ vector has no cosine.
 binding, vector encoding, ranking rule, chunking, entry count and every entry. Publish it
 somewhere other than the pack file.
 
-`verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`, `margin` and
-`audit-plan` require that root as `--root` and fail if the pack does not match it.
+`verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`, `margin`, `audit-plan`
+and `entries` require that root as `--root` and fail if the pack does not match it.
 A pack whose contents were changed and whose hashes were rebuilt has a different
 root.
 
@@ -125,6 +126,31 @@ A signature can take the place of the root; see [Signed packs](#signed-packs).
 
 Packs in formats 0.1, 0.2 and 0.3 are refused. See the [changelog](CHANGELOG.md)
 to rebuild one.
+
+### Pack files
+
+`build` writes a pack as one line of JSON with packed vectors. Earlier versions wrote indented
+JSON with one number per line, which takes about four times the space. Every command reads both
+layouts, and a pack has the same root in both, so roots and signatures stay valid.
+
+`convert` writes an existing pack in the new layout. It keeps the original and never replaces a
+file:
+
+```sh
+cargo run --quiet -- convert --pack old-pack.json --out pack.json --root "$ROOT"
+```
+
+Without `--root` or a signature it checks the pack only against its own hashes, as `root`
+does. Older builds of `kops-pack` cannot read the new layout.
+
+`entries` prints the entries of a pack as JSON lines that `build` accepts:
+
+```sh
+cargo run --quiet -- entries --pack pack.json --root "$ROOT" > entries.jsonl
+```
+
+Check a pack with `verify`. A program that parses the JSON itself reads unchecked data.
+[Design](docs/design.md#pack-file) defines the layout.
 
 ### Signed packs
 
@@ -244,19 +270,19 @@ The output is one line of JSON with packed vectors:
 
 | Pack | Vectors | Pack file | Certificate |
 | --- | --- | --- | --- |
-| QuiltMesh example, 4 entries, `k` = 3 | 1,024 numbers | 68,644 bytes | 16,924 bytes |
-| Rust error explanations, 518 entries, `k` = 5 | 1,024 numbers | 9.20 MB | 1.93 MB |
-| Health answers on 48 topics, 551 entries, `k` = 5 | 1,024 numbers | 9.70 MB | 2.03 MB |
-| Synthetic, 2,000 entries in 20 tight topics, `k` = 5 | 1,024 numbers | 34.7 MB | 0.80 MB |
-| Synthetic, 1,000 loosely related entries, `k` = 5 | 1,024 numbers | 17.3 MB | 3.67 MB |
+| QuiltMesh example, 4 entries, `k` = 3 | 1,024 numbers | 16,283 bytes | 16,924 bytes |
+| Rust error explanations, 518 entries, `k` = 5 | 1,024 numbers | 2.35 MB | 1.93 MB |
+| Health answers on 48 topics, 551 entries, `k` = 5 | 1,024 numbers | 2.43 MB | 2.03 MB |
+| Synthetic, 2,000 entries in 20 tight topics, `k` = 5 | 1,024 numbers | 8.28 MB | 0.80 MB |
+| Synthetic, 1,000 loosely related entries, `k` = 5 | 1,024 numbers | 4.14 MB | 3.67 MB |
 
 The Rust and health rows are real texts, with the median certificate over 24 queries each. Their
 certificates hold about as many vectors as the pack, and are smaller only because they
-pack them tightly and leave out most texts. A pack stored with equally packed vectors takes 2.35 MB
-and 2.43 MB, so the certificate saves under a fifth. Pruning saves much only when topics are
+leave out most texts, which saves under a fifth. Pruning saves much only when topics are
 far tighter than in these texts, as in the synthetic pack with 20 topics.
-[Certificates on real texts](benchmarks/real-texts/README.md) has all sizes and times. For a pack of one or two short entries, the certificate can
-be larger than the pack.
+[Certificates on real texts](benchmarks/real-texts/README.md) has all sizes and times. When most
+entries of a small pack are returned, as in the QuiltMesh example, the certificate is larger than
+the pack.
 
 A certificate does not show that the vectors are the model's output; use a
 [recomputed audit](#recomputed-audits) for that. It trusts the index bounds under the pack

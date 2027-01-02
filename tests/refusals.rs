@@ -3,8 +3,8 @@
 use knowledgeops_pack::index::index_root;
 use knowledgeops_pack::merkle::{hash_domain, hex, merkle_root, parse_hex};
 use knowledgeops_pack::pack::{
-    build_pack, leaf_proof, model_digest, verify_leaf_proof, verify_pack, Entry, ModelBinding,
-    Pack, RawEntry, TrustedRoot,
+    build_pack, leaf_proof, load_pack, model_digest, verify_leaf_proof, verify_pack, Entry,
+    ModelBinding, Pack, RawEntry, TrustedRoot,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -177,7 +177,7 @@ fn build_takes_only_sha256_hashes_for_the_model() {
     let options = ["--weights-sha256", &upper, "--config-sha256", "unspecified"];
     let output = run(&[&build[..], &options].concat());
     assert!(output.status.success(), "{}", stderr(&output));
-    let pack: Pack = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+    let pack = load_pack(&out).unwrap();
     assert_eq!(pack.model.weights_sha256, "ab".repeat(32));
     assert_eq!(pack.model.config_sha256, "unspecified");
     assert_eq!(pack.model.tokenizer_sha256, "unspecified");
@@ -189,6 +189,8 @@ fn complete_commands(out: &str) -> Vec<Vec<String>> {
     [
         format!("build --entries {MINI} --out {out}"),
         format!("root --pack {PACK}"),
+        format!("convert --pack {PACK} --out {out}"),
+        format!("entries --pack {PACK} --root {QUILTMESH_ROOT}"),
         format!("keygen --out {out} --unencrypted"),
         format!("sign --pack {PACK} --key {out} --out {out}"),
         format!("verify --pack {PACK} --root {QUILTMESH_ROOT}"),

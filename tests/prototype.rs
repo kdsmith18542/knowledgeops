@@ -174,7 +174,7 @@ fn retrieval_audit_checks_returned_proofs_and_exact_ranking() {
 
 #[test]
 fn real_dotproof_pack_fixture_verifies_and_audits() {
-    let pack: Pack = serde_json::from_str(include_str!("../examples/quiltmesh-pack.json")).unwrap();
+    let pack = Pack::from_json(include_bytes!("../examples/quiltmesh-pack.json")).unwrap();
     let root = TrustedRoot::parse(QUILTMESH_ROOT).unwrap();
     verify_pack(&pack, &root).unwrap();
     assert_eq!(pack.model.name, "Qwen3-Embedding-0.6B");
@@ -240,7 +240,7 @@ fn rebuild(pack: &Pack, edit: impl Fn(&mut RawEntry)) -> Pack {
 
 #[test]
 fn rebuilt_forgery_is_refused_by_trusted_root() {
-    let pack: Pack = serde_json::from_str(include_str!("../examples/quiltmesh-pack.json")).unwrap();
+    let pack = Pack::from_json(include_bytes!("../examples/quiltmesh-pack.json")).unwrap();
     let query: Vec<i32> =
         serde_json::from_str(include_str!("../examples/quiltmesh-query.json")).unwrap();
     let root = TrustedRoot::parse(QUILTMESH_ROOT).unwrap();

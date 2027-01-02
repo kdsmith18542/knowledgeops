@@ -453,7 +453,7 @@ fn fresh_dir(name: &str) -> PathBuf {
 }
 
 fn quiltmesh_pack() -> Pack {
-    serde_json::from_str(include_str!("../examples/quiltmesh-pack.json")).unwrap()
+    Pack::from_json(include_bytes!("../examples/quiltmesh-pack.json")).unwrap()
 }
 
 /// Answer with the vectors stored in the QuiltMesh pack.
@@ -483,16 +483,7 @@ fn quiltmesh_vectors_are_the_ones_dotproof_computed() {
 
 #[test]
 fn swapped_quiltmesh_vector_fails() {
-    let mut entries: Vec<RawEntry> = quiltmesh_pack()
-        .entries
-        .into_iter()
-        .map(|e| RawEntry {
-            id: e.id,
-            source: e.source,
-            text: e.text,
-            vector: e.vector,
-        })
-        .collect();
+    let mut entries = quiltmesh_pack().raw_entries();
     entries[1].vector = entries[2].vector.clone();
     let (pack, root) = publish(entries);
     let challenge = start(&pack, &root, None, 4, SEED, SeedSource::System).unwrap();

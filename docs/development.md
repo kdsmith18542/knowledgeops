@@ -9,7 +9,8 @@
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
 | `tests/recompute.rs` | Recomputed audits, with a stand-in for the model: false vectors, incomplete answers, picks and odds |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
-| `tests/fixtures/` | A test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
+| `tests/pack_file.rs` | Both layouts of a pack file, `convert` and `entries`, and altered files that must be refused |
+| `tests/fixtures/` | The QuiltMesh pack in the earlier file layout, and a test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/refusals.rs` | Malformed packs, claims and command lines that must be refused |
 | `tests/certificate.rs` | Compact top-k certificates, bounds, sizes, forgeries and the certificate CLI |
 | `tests/cli.rs` | `kops-pack` command tests |
@@ -42,12 +43,13 @@ It is a small 4-snippet fixture, not a claim about retrieval quality on a full
 corpus. The source snippets are in `examples/quiltmesh-snippets.jsonl`. The query is in
 `examples/quiltmesh-query.json` as a vector only. Its text was not recorded, so that vector
 cannot be recomputed. The pack is format 0.4, including `index_root` for compact
-certificates.
+certificates. `tests/fixtures/quiltmesh-pack-indented.json` is the same pack in the earlier file
+layout, which must stay readable.
 
 Its pack root is
 `08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d`.
-When the fixture changes, update this value, the README, `QUILTMESH_ROOT` in the test
-files and `ROOT` in `.github/workflows/recompute.yml`, write
+When the fixture changes, replace both files, update this value, the README, `QUILTMESH_ROOT`
+in the test files and `ROOT` in `.github/workflows/recompute.yml`, write
 `examples/quiltmesh-claimed.json` again with `query`, and sign the new root with the
 test-only key in `tests/fixtures/`.
 
@@ -74,7 +76,7 @@ printed in that workflow, then uses them as DotProof's answers.
 **On GitHub.** The `recompute` workflow audits the QuiltMesh pack and its example search
 through `audit-start`, `DotProof.Embed` and `audit-finish`, and checks that a copy of the
 pack with one swapped vector is refused. It runs when a pull request touches the workflow,
-`src/recompute.rs`, `src/dotproof.rs` or the QuiltMesh example files, and can be started by
+`src/recompute.rs`, `src/dotproof.rs`, `src/pack_file.rs` or the QuiltMesh example files, and can be started by
 hand from the Actions page. It is not a required check. It pins a DotProof commit and the
 model's revision, and caches the model files.
 

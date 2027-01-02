@@ -12,16 +12,13 @@
 use knowledgeops_pack::certificate::{verify_certificate, ProofNode, TopKCertificate};
 use knowledgeops_pack::dotproof::{decode_vector_base64, entries_from_dotproof};
 use knowledgeops_pack::merkle::{hex, sha256};
-use knowledgeops_pack::pack::{
-    build_pack, save_pack, ModelBinding, Pack, PackHeader, RawEntry, TrustedRoot,
-};
-use knowledgeops_pack::packed::{pack_vector, unpack_vector};
+use knowledgeops_pack::pack::{build_pack, ModelBinding, Pack, RawEntry, TrustedRoot};
 use knowledgeops_pack::recompute::{
     DOTPROOF_ACTIVATION_BITS, DOTPROOF_ARITHMETIC, DOTPROOF_CONFIG_SHA256, DOTPROOF_DIMENSION,
     DOTPROOF_TOKENIZER_SHA256, DOTPROOF_WEIGHTS_SHA256,
 };
 use knowledgeops_pack::retrieval::{verify_claimed_retrieval, Claim};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -61,52 +58,6 @@ struct Query {
 struct VectorLine {
     id: String,
     vector: String,
-}
-
-/// The pack with its vectors stored as a certificate stores them, and without the
-/// hashes that a checker recomputes.
-#[derive(Serialize, Deserialize)]
-struct PackedPack {
-    header: PackHeader,
-    entries: Vec<PackedEntry>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct PackedEntry {
-    id: String,
-    source: String,
-    text: String,
-    vector: String,
-}
-
-impl PackedPack {
-    fn new(pack: &Pack) -> Self {
-        let entries = pack.entries.iter().map(|entry| PackedEntry {
-            id: entry.id.clone(),
-            source: entry.source.clone(),
-            text: entry.text.clone(),
-            vector: pack_vector(&entry.vector),
-        });
-        Self {
-            header: pack.header(),
-            entries: entries.collect(),
-        }
-    }
-
-    /// Rebuild the pack. Its root shows whether anything was changed.
-    fn unpack(self) -> Result<Pack, String> {
-        let dimension = self.header.model.dimension;
-        let raw = self.entries.into_iter().map(|entry| {
-            Ok(RawEntry {
-                vector: unpack_vector(&entry.vector, dimension)?,
-                id: entry.id,
-                source: entry.source,
-                text: entry.text,
-            })
-        });
-        let raw = raw.collect::<Result<_, String>>()?;
-        build_pack(self.header.model, self.header.chunking, raw)
-    }
 }
 
 /// What the leaves of a proof tree hold.
@@ -248,11 +199,9 @@ fn measure_sizes(
     name: &str,
     pack: &Pack,
     queries: &[&Query],
-    json_bytes: usize,
     lines: &mut String,
 ) -> Result<Value, Box<dyn Error>> {
     let root = TrustedRoot::new(pack.header().pack_root());
-    let packed_bytes = serde_json::to_vec(&PackedPack::new(pack))?.len();
     let mut by_k = Vec::new();
     for k in TOP_K {
         let searches = search_all(pack, &root, queries, k)?;
@@ -282,10 +231,15 @@ fn measure_sizes(
         "entries": pack.entries.len(),
         "queries": queries.len(),
         "pack_root": root.to_hex(),
-        "pack_file_bytes": json_bytes,
-        "packed_form_bytes": packed_bytes,
+        "pack_file_bytes": pack.to_json()?.len(),
+        "indented_layout_bytes": indented(pack)?.len(),
         "results": by_k,
     }))
+}
+
+/// The file that earlier versions wrote for a pack.
+fn indented(pack: &Pack) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec_pretty(pack)
 }
 
 /// Times for one pack in milliseconds, medians over the queries where there are any.
@@ -293,11 +247,10 @@ fn measure_times(
     name: &str,
     raw: &[RawEntry],
     pack: &Pack,
-    pack_file: &[u8],
     queries: &[&Query],
 ) -> Result<Value, Box<dyn Error>> {
     let root = TrustedRoot::new(pack.header().pack_root());
-    let packed_file = serde_json::to_vec(&PackedPack::new(pack))?;
+    let files = [pack.to_json()?, indented(pack)?];
     let (built, build) = time(|| build_pack(model(), CHUNKING.into(), raw.to_vec()));
     built?;
     let mut times: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
@@ -315,27 +268,20 @@ fn measure_times(
         checked.map_err(joined)?;
         let (claim, search) = time(|| Claim::exact(pack, query, TIMED_K));
         let claim = claim?;
-        let (checked, full) = time(|| {
-            let pack: Pack =
-                serde_json::from_slice(pack_file).map_err(|error| vec![error.to_string()])?;
-            verify_claimed_retrieval(&pack, &root, query, TIMED_K, &claim)
-        });
-        checked.map_err(joined)?;
-        let (same, packed) = time(|| -> Result<bool, String> {
-            let packed: PackedPack =
-                serde_json::from_slice(&packed_file).map_err(|error| error.to_string())?;
-            let pack = packed.unpack()?;
-            Ok(pack.header().pack_root() == *root.as_bytes()
-                && Claim::exact(&pack, query, TIMED_K)? == claim)
-        });
-        if !same? {
-            return Err("the packed form gives another result".into());
+        let mut checks = Vec::new();
+        for file in &files {
+            let (checked, check) = time(|| {
+                let pack = Pack::from_json(file).map_err(|error| vec![error])?;
+                verify_claimed_retrieval(&pack, &root, query, TIMED_K, &claim)
+            });
+            checked.map_err(joined)?;
+            checks.push(check);
         }
         for (what, milliseconds) in [
             ("certify", certify),
             ("verify_certificate", verify),
-            ("check_with_pack_file", full),
-            ("check_with_packed_form", packed),
+            ("check_with_pack_file", checks[0]),
+            ("check_with_indented_layout", checks[1]),
             ("search_in_a_checked_pack", search),
         ] {
             times.entry(what).or_default().push(milliseconds);
@@ -409,19 +355,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             let raw: Vec<RawEntry> = subjects.iter().flat_map(of_subject).collect();
             let pack = build_pack(model(), CHUNKING.into(), raw.clone())?;
-            let path = out.join("pack.json");
-            save_pack(&pack, &path)?;
-            let file = fs::read(&path)?;
-            fs::remove_file(&path)?;
-            sizes.push(measure_sizes(
-                name,
-                &pack,
-                &queries,
-                file.len(),
-                &mut searches,
-            )?);
+            sizes.push(measure_sizes(name, &pack, &queries, &mut searches)?);
             if per_subject == usize::MAX {
-                timings.push(measure_times(name, &raw, &pack, &file, &queries)?);
+                timings.push(measure_times(name, &raw, &pack, &queries)?);
             }
             println!("{name}: {} entries done", pack.entries.len());
         }

@@ -286,7 +286,7 @@ fn distant_clusters_are_pruned_but_still_verified() {
         (3..128).contains(&opened),
         "opened {opened}, pruned {pruned}"
     );
-    let full = serde_json::to_vec(&pack).unwrap().len();
+    let full = pack.to_json().unwrap().len();
     let compact = serde_json::to_vec(&certificate).unwrap().len();
     assert!(compact < full, "certificate {compact} >= pack {full}");
 }
@@ -827,7 +827,7 @@ fn forged_certificates_are_refused() {
 fn certificates_with_long_vectors_are_small() {
     let (pack, query) = clustered(1024, 32);
     let root = root_of(&pack);
-    let pack_bytes = serde_json::to_vec(&pack).unwrap().len();
+    let pack_bytes = pack.to_json().unwrap().len();
 
     // One group is pruned as a whole, so about half of the vectors are left.
     let certificate = TopKCertificate::prove(&pack, &query, 3).unwrap();
@@ -835,7 +835,7 @@ fn certificates_with_long_vectors_are_small() {
     let (entries, pruned) = proof_counts(&certificate.proof);
     assert!(pruned > 0, "{entries} entries, {pruned} pruned");
     let bytes = serde_json::to_vec(&certificate).unwrap().len();
-    assert!(bytes * 3 < pack_bytes, "{bytes} of {pack_bytes}");
+    assert!(bytes * 3 < pack_bytes * 2, "{bytes} of {pack_bytes}");
 
     // With every entry returned, nothing is pruned. Each vector appears once.
     let all = pack.entries.len();
@@ -843,11 +843,14 @@ fn certificates_with_long_vectors_are_small() {
     verify_certificate(&certificate, &root, &query, all).unwrap();
     assert_eq!(proof_counts(&certificate.proof), (all, 0));
     let bytes = serde_json::to_vec(&certificate).unwrap().len();
-    assert!(bytes * 3 < pack_bytes * 2, "{bytes} of {pack_bytes}");
+    assert!(
+        bytes < pack_bytes + pack_bytes / 10,
+        "{bytes} of {pack_bytes}"
+    );
 }
 
 #[test]
-fn the_quiltmesh_certificate_is_smaller_than_its_pack() {
+fn the_quiltmesh_certificate_repeats_nothing() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
     let pack = std::fs::read(repo.join(PACK)).unwrap();
     let certify = run(
@@ -865,8 +868,9 @@ fn the_quiltmesh_certificate_is_smaller_than_its_pack() {
         repo,
     );
     assert!(certify.status.success(), "{certify:?}");
+    // It returns three of the four entries, so it holds every vector and a claim.
     assert!(
-        certify.stdout.len() * 4 < pack.len(),
+        certify.stdout.len() < pack.len() + 1000,
         "{} of {}",
         certify.stdout.len(),
         pack.len()

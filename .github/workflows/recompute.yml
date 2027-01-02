@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/recompute.yml
       - examples/quiltmesh-*
+      - src/pack_file.rs
       - src/dotproof.rs
       - src/recompute.rs
 
@@ -80,10 +81,10 @@ jobs:
             --query examples/quiltmesh-query.json --k 3 --boundary 0
 
           # The same pack, published with one entry's vector copied from another.
-          jq -c '(.entries[] | select(.id == "qm-readme-1").vector) as $other
-            | .entries[] | {id, source, text, vector}
-            | if .id == "qm-license-1" then .vector = $other else . end' "$PACK" > target/swapped.jsonl
-          jq -r '.model | "--model-name", .name, "--weights-sha256", .weights_sha256, "--config-sha256", .config_sha256,
+          "$kops" entries --pack "$PACK" --root "$ROOT" > target/entries.jsonl
+          jq -cs '(.[] | select(.id == "qm-readme-1").vector) as $other
+            | .[] | if .id == "qm-license-1" then .vector = $other else . end' target/entries.jsonl > target/swapped.jsonl
+          jq -r '.header.model | "--model-name", .name, "--weights-sha256", .weights_sha256, "--config-sha256", .config_sha256,
             "--tokenizer-sha256", .tokenizer_sha256, "--arithmetic", .arithmetic, "--activation-bits", .activation_bits,
             "--dimension", .dimension' "$PACK" > target/model-options
           mapfile -t options < target/model-options
