@@ -36,7 +36,10 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 - **Margins and audit plans:** `margin` computes the exact top-k boundary margin, and
   `audit-plan` previews the returned, boundary and random parts of a search audit
   (`src/policy.rs`).
-- **Next:** QuiltMesh lease integration, benchmarks and WASM packaging.
+- **Benchmark:** certificates measured on 1,069 real texts with DotProof vectors. They save
+  little there; see [Certificates on real texts](benchmarks/real-texts/README.md).
+- **Next:** smaller certificates for real texts, QuiltMesh lease integration, benchmarks against
+  other projects and WASM packaging.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -242,13 +245,17 @@ The output is one line of JSON with packed vectors:
 | Pack | Vectors | Pack file | Certificate |
 | --- | --- | --- | --- |
 | QuiltMesh example, 4 entries, `k` = 3 | 1,024 numbers | 68,644 bytes | 16,924 bytes |
+| Rust error explanations, 518 entries, `k` = 5 | 1,024 numbers | 9.20 MB | 1.93 MB |
+| Health answers on 48 topics, 551 entries, `k` = 5 | 1,024 numbers | 9.70 MB | 2.03 MB |
 | Synthetic, 2,000 entries in 20 tight topics, `k` = 5 | 1,024 numbers | 34.7 MB | 0.80 MB |
 | Synthetic, 1,000 loosely related entries, `k` = 5 | 1,024 numbers | 17.3 MB | 3.67 MB |
 
-Pruning works when the texts form distinct topics. When they do not, as in the last row,
-the certificate holds about as many vectors as the pack, and is smaller only because it
-packs them tightly and leaves out most texts. A pack stored in a similarly compact form
-would then be about as small. For a pack of one or two short entries, the certificate can
+The Rust and health rows are real texts, with the median certificate over 24 queries each. Their
+certificates hold about as many vectors as the pack, and are smaller only because they
+pack them tightly and leave out most texts. A pack stored with equally packed vectors takes 2.35 MB
+and 2.43 MB, so the certificate saves under a fifth. Pruning saves much only when topics are
+far tighter than in these texts, as in the synthetic pack with 20 topics.
+[Certificates on real texts](benchmarks/real-texts/README.md) has all sizes and times. For a pack of one or two short entries, the certificate can
 be larger than the pack.
 
 A certificate does not show that the vectors are the model's output; use a
@@ -293,14 +300,14 @@ entries in id order, and `verify` refuses a pack that breaks any of these rules.
   or the public key.
 - There is no key rotation or revocation. The ML-DSA-65 library has not been
   independently audited; see [Security](SECURITY.md#known-limits).
-- The real fixture is 4 snippets; full-paper audits and benchmarks against Amber,
+- The real fixture in `examples/` is 4 snippets; full-paper audits and benchmarks against Amber,
   securagenai and ultrafine are still to do.
 - KnowledgeOps does not run the embedding model. A recomputed audit is only as
   trustworthy as whoever ran DotProof, and it shows nothing about entries it did not pick.
 - `audit` and `audit-retrieval` check hashes, not embeddings.
 - A compact certificate relies on the pruning-index bounds committed by the trusted pack
   root and does not recompute embeddings. Its size depends on how much of the index can be
-  pruned; in the worst case it holds as many vectors as the pack.
+  pruned. On the real texts measured so far it holds nearly as many vectors as the pack.
 - QuiltMesh lease integration and WebAssembly/MCP packaging are not implemented.
 
 ## License

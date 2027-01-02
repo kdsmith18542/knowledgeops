@@ -1,0 +1,812 @@
+{
+  "dotproof_commit": "639536617d13ca97ad7b467de47dbfc09c66c993",
+  "packs": [
+    {
+      "entries": 50,
+      "pack": "rust",
+      "pack_file_bytes": 890241,
+      "pack_root": "666b83daef1be88510713b7523dfe48378a58486f2152c5c3d2133778684ffe7",
+      "packed_form_bytes": 229397,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 189146,
+            "median": 188290,
+            "min": 182134
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 35,
+            "median": 0,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 1,
+          "vectors_held": {
+            "max": 50,
+            "median": 50,
+            "min": 49
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 197423,
+            "median": 191965,
+            "min": 190945
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 6,
+            "median": 0,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 1,
+          "vectors_held": {
+            "max": 50,
+            "median": 50,
+            "min": 50
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 200583,
+            "median": 196140,
+            "min": 194788
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 0,
+            "median": 0,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 1,
+          "vectors_held": {
+            "max": 50,
+            "median": 50,
+            "min": 50
+          }
+        }
+      ]
+    },
+    {
+      "entries": 125,
+      "pack": "rust",
+      "pack_file_bytes": 2216874,
+      "pack_root": "1e1b9db7f613c90a65103b86bc40ae2cb2ce7a4a035d4e0d314d1aff7aaa16b8",
+      "packed_form_bytes": 564392,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 466865,
+            "median": 465493,
+            "min": 444323
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 118,
+            "median": 12,
+            "min": 6
+          },
+          "queries_that_found_their_entry": 3,
+          "vectors_held": {
+            "max": 125,
+            "median": 125,
+            "min": 121
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 478041,
+            "median": 469872,
+            "min": 468485
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 28,
+            "median": 6,
+            "min": 2
+          },
+          "queries_that_found_their_entry": 3,
+          "vectors_held": {
+            "max": 125,
+            "median": 125,
+            "min": 125
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 482999,
+            "median": 475070,
+            "min": 472885
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 18,
+            "median": 4,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 4,
+          "vectors_held": {
+            "max": 125,
+            "median": 125,
+            "min": 125
+          }
+        }
+      ]
+    },
+    {
+      "entries": 250,
+      "pack": "rust",
+      "pack_file_bytes": 4444548,
+      "pack_root": "79a3d2de9c77bb13122afc45ff2f5d2f3808391b3790280231cc6d405f27dfc9",
+      "packed_form_bytes": 1139128,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 931220,
+            "median": 927438,
+            "min": 898767
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 243,
+            "median": 48,
+            "min": 8
+          },
+          "queries_that_found_their_entry": 8,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 246
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 943876,
+            "median": 934113,
+            "min": 929317
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 82,
+            "median": 10,
+            "min": 6
+          },
+          "queries_that_found_their_entry": 8,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 250
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 951638,
+            "median": 939746,
+            "min": 936729
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 58,
+            "median": 6,
+            "min": 4
+          },
+          "queries_that_found_their_entry": 9,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 250
+          }
+        }
+      ]
+    },
+    {
+      "entries": 518,
+      "pack": "rust",
+      "pack_file_bytes": 9200143,
+      "pack_root": "f96e735c1edcac08a8d137f08081189ff02449c396e11d9da64f0593b993c2ff",
+      "packed_form_bytes": 2351352,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 1927918,
+            "median": 1882168,
+            "min": 1826443
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 505,
+            "median": 345,
+            "min": 18
+          },
+          "queries_that_found_their_entry": 15,
+          "vectors_held": {
+            "max": 518,
+            "median": 513,
+            "min": 500
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 1934251,
+            "median": 1925814,
+            "min": 1907331
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 202,
+            "median": 40,
+            "min": 14
+          },
+          "queries_that_found_their_entry": 22,
+          "vectors_held": {
+            "max": 518,
+            "median": 518,
+            "min": 514
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 1945908,
+            "median": 1935280,
+            "min": 1922148
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 154,
+            "median": 24,
+            "min": 8
+          },
+          "queries_that_found_their_entry": 23,
+          "vectors_held": {
+            "max": 518,
+            "median": 518,
+            "min": 516
+          }
+        }
+      ]
+    },
+    {
+      "entries": 50,
+      "pack": "health",
+      "pack_file_bytes": 880000,
+      "pack_root": "763e6eedf4777f74aa5cf60302ef498778c44c97dd62ddfb65ac565f87e4302d",
+      "packed_form_bytes": 220888,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 189853,
+            "median": 187810,
+            "min": 175711
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 33,
+            "median": 8,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 1,
+          "vectors_held": {
+            "max": 50,
+            "median": 50,
+            "min": 47
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 193918,
+            "median": 192397,
+            "min": 190565
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 2,
+            "median": 0,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 1,
+          "vectors_held": {
+            "max": 50,
+            "median": 50,
+            "min": 50
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 199671,
+            "median": 196221,
+            "min": 193749
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 2,
+            "median": 0,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 1,
+          "vectors_held": {
+            "max": 50,
+            "median": 50,
+            "min": 50
+          }
+        }
+      ]
+    },
+    {
+      "entries": 125,
+      "pack": "health",
+      "pack_file_bytes": 2200635,
+      "pack_root": "9603ae0379b295b39249d59fbe4590875c34bb624a3fbe89665895bf273aef93",
+      "packed_form_bytes": 552754,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 468563,
+            "median": 461969,
+            "min": 438113
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 117,
+            "median": 84,
+            "min": 14
+          },
+          "queries_that_found_their_entry": 2,
+          "vectors_held": {
+            "max": 125,
+            "median": 125,
+            "min": 119
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 474979,
+            "median": 471915,
+            "min": 467934
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 40,
+            "median": 4,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 5,
+          "vectors_held": {
+            "max": 125,
+            "median": 125,
+            "min": 125
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 479390,
+            "median": 477364,
+            "min": 474171
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 6,
+            "median": 0,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 5,
+          "vectors_held": {
+            "max": 125,
+            "median": 125,
+            "min": 125
+          }
+        }
+      ]
+    },
+    {
+      "entries": 250,
+      "pack": "health",
+      "pack_file_bytes": 4401322,
+      "pack_root": "9d4e3c3401665d9e35ef2dccdc49a56e073cfad964981441dbb511d36120db10",
+      "packed_form_bytes": 1103232,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 930673,
+            "median": 918745,
+            "min": 852157
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 241,
+            "median": 202,
+            "min": 62
+          },
+          "queries_that_found_their_entry": 4,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 232
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 939891,
+            "median": 931943,
+            "min": 920051
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 196,
+            "median": 76,
+            "min": 2
+          },
+          "queries_that_found_their_entry": 9,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 249
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 947264,
+            "median": 942429,
+            "min": 932797
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 114,
+            "median": 10,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 9,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 250
+          }
+        }
+      ]
+    },
+    {
+      "entries": 551,
+      "pack": "health",
+      "pack_file_bytes": 9701051,
+      "pack_root": "045d7e56ac4a560928be8c9e6004db71626be646678267577acfbc6e10151ee7",
+      "packed_form_bytes": 2432309,
+      "queries": 24,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 2016941,
+            "median": 1945139,
+            "min": 1817650
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 519,
+            "median": 478,
+            "min": 380
+          },
+          "queries_that_found_their_entry": 9,
+          "vectors_held": {
+            "max": 548,
+            "median": 530,
+            "min": 496
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 2051154,
+            "median": 2029330,
+            "min": 1932976
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 465,
+            "median": 310,
+            "min": 118
+          },
+          "queries_that_found_their_entry": 17,
+          "vectors_held": {
+            "max": 551,
+            "median": 549,
+            "min": 526
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 2065406,
+            "median": 2045948,
+            "min": 2007842
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 382,
+            "median": 203,
+            "min": 46
+          },
+          "queries_that_found_their_entry": 21,
+          "vectors_held": {
+            "max": 551,
+            "median": 551,
+            "min": 543
+          }
+        }
+      ]
+    },
+    {
+      "entries": 100,
+      "pack": "both",
+      "pack_file_bytes": 1769274,
+      "pack_root": "8cf4933283c16bfaac02f29e3d0d18a32981545b3b791be4da251a1c2a042043",
+      "packed_form_bytes": 449417,
+      "queries": 48,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 376298,
+            "median": 373733,
+            "min": 311304
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 80,
+            "median": 28,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 2,
+          "vectors_held": {
+            "max": 100,
+            "median": 100,
+            "min": 84
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 384312,
+            "median": 378608,
+            "min": 371334
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 37,
+            "median": 2,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 2,
+          "vectors_held": {
+            "max": 100,
+            "median": 100,
+            "min": 99
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 387472,
+            "median": 382935,
+            "min": 380286
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 20,
+            "median": 2,
+            "min": 0
+          },
+          "queries_that_found_their_entry": 2,
+          "vectors_held": {
+            "max": 100,
+            "median": 100,
+            "min": 100
+          }
+        }
+      ]
+    },
+    {
+      "entries": 250,
+      "pack": "both",
+      "pack_file_bytes": 4416540,
+      "pack_root": "a53c17abc3208c6338c80a94069c1ccbc5a46d7bf0bcd30ea21984d5ef8aca98",
+      "packed_form_bytes": 1116276,
+      "queries": 48,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 933963,
+            "median": 902489,
+            "min": 701056
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 245,
+            "median": 172,
+            "min": 8
+          },
+          "queries_that_found_their_entry": 5,
+          "vectors_held": {
+            "max": 250,
+            "median": 245,
+            "min": 191
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 944481,
+            "median": 933214,
+            "min": 906127
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 175,
+            "median": 52,
+            "min": 6
+          },
+          "queries_that_found_their_entry": 8,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 245
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 949439,
+            "median": 939937,
+            "min": 924404
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 136,
+            "median": 24,
+            "min": 2
+          },
+          "queries_that_found_their_entry": 9,
+          "vectors_held": {
+            "max": 250,
+            "median": 250,
+            "min": 248
+          }
+        }
+      ]
+    },
+    {
+      "entries": 500,
+      "pack": "both",
+      "pack_file_bytes": 8844901,
+      "pack_root": "769bec554dabe16143ac61db1aa30b7930e5d318cfc18769f18d97abc294f0f7",
+      "packed_form_bytes": 2241490,
+      "queries": 48,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 1863046,
+            "median": 1800887,
+            "min": 1382073
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 491,
+            "median": 407,
+            "min": 26
+          },
+          "queries_that_found_their_entry": 12,
+          "vectors_held": {
+            "max": 500,
+            "median": 491,
+            "min": 377
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 1867795,
+            "median": 1849039,
+            "min": 1705521
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 432,
+            "median": 232,
+            "min": 14
+          },
+          "queries_that_found_their_entry": 17,
+          "vectors_held": {
+            "max": 500,
+            "median": 500,
+            "min": 464
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 1881448,
+            "median": 1864318,
+            "min": 1822811
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 362,
+            "median": 110,
+            "min": 12
+          },
+          "queries_that_found_their_entry": 18,
+          "vectors_held": {
+            "max": 500,
+            "median": 500,
+            "min": 492
+          }
+        }
+      ]
+    },
+    {
+      "entries": 1069,
+      "pack": "both",
+      "pack_file_bytes": 18900226,
+      "pack_root": "a4a8b4f7149cb9608969a7ae9b7b93677689d5f315f5ecbc39814b68401d654f",
+      "packed_form_bytes": 4782792,
+      "queries": 48,
+      "results": [
+        {
+          "certificate_bytes": {
+            "max": 3979314,
+            "median": 3670350,
+            "min": 2888116
+          },
+          "k": 1,
+          "pruned_entries": {
+            "max": 1040,
+            "median": 964,
+            "min": 41
+          },
+          "queries_that_found_their_entry": 24,
+          "vectors_held": {
+            "max": 1068,
+            "median": 1000,
+            "min": 789
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 3984621,
+            "median": 3897445,
+            "min": 3223736
+          },
+          "k": 5,
+          "pruned_entries": {
+            "max": 997,
+            "median": 636,
+            "min": 38
+          },
+          "queries_that_found_their_entry": 39,
+          "vectors_held": {
+            "max": 1069,
+            "median": 1057,
+            "min": 880
+          }
+        },
+        {
+          "certificate_bytes": {
+            "max": 3988945,
+            "median": 3940191,
+            "min": 3747280
+          },
+          "k": 10,
+          "pruned_entries": {
+            "max": 912,
+            "median": 518,
+            "min": 30
+          },
+          "queries_that_found_their_entry": 44,
+          "vectors_held": {
+            "max": 1069,
+            "median": 1065,
+            "min": 1017
+          }
+        }
+      ]
+    }
+  ],
+  "queries_sha256": "11a0be9fec1a78d2c7b8c77e7737aba301864830dac2c80385441ec7d59b4f83",
+  "texts_sha256": "0630e64c5dee269dcb4e8885db4a140658df1a5131b578a7c691c120b1a4e71b",
+  "vectors_sha256": "f3ba2d3f8a4d019a70d41ad04dea8d0379622670043abfaa4d4ed6ced37142dd"
+}
