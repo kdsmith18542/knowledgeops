@@ -63,7 +63,8 @@ inside its own, so the page's script hides the form there and asks for a tab of 
 
 ### Publishing it
 
-The `publish-checker` workflow puts the page on GitHub Pages. Merging a change does not publish
+The `publish-checker` workflow puts the page on GitHub Pages, at
+<https://kdsmith18542.github.io/knowledgeops/>. Merging a change does not publish
 it: the workflow runs only when someone with write access starts it, and it fails while Pages is
 off.
 
@@ -98,16 +99,15 @@ The workflow's summary shows the SHA-256 of the page. GitHub also keeps a signed
 names the commit and workflow that made it:
 
 ```sh
-curl -fsSo checker.html "$ADDRESS"
+curl -fsSo checker.html https://kdsmith18542.github.io/knowledgeops/
 gh attestation verify checker.html --repo kdsmith18542/knowledgeops \
   --signer-workflow kdsmith18542/knowledgeops/.github/workflows/publish-checker.yml \
   --source-ref refs/heads/main
 ```
 
-`ADDRESS` is the page's address. Use `curl`, because a browser's **Save page as** can change the
-file. To depend less on GitHub, build the same commit with `python3 web/build.py` on x64 Linux and
-compare the hashes. Both show what the server sent to `curl`. To be sure of the page you use, open
-the file you checked.
+Use `curl`, because a browser's **Save page as** can change the file. To depend less on GitHub,
+build the same commit with `python3 web/build.py` on x64 Linux and compare the hashes. Both show
+what the server sent to `curl`. To be sure of the page you use, open the file you checked.
 
 ## Real fixture
 

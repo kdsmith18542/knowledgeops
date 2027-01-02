@@ -38,7 +38,8 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
   `audit-plan` previews the returned, boundary and random parts of a search audit
   (`src/policy.rs`).
 - **Browser checker:** one HTML file that checks packs, signatures, certificates and search
-  results without an installation; see [Checking in a browser](#checking-in-a-browser).
+  results without an installation. [Open the checker](https://kdsmith18542.github.io/knowledgeops/)
+  or see [Checking in a browser](#checking-in-a-browser).
 - **Benchmark:** certificates measured on 1,069 real texts with DotProof vectors. They save
   little there; see [Certificates on real texts](benchmarks/real-texts/README.md).
 - **Next:** smaller certificates for real texts, QuiltMesh lease integration and benchmarks against
@@ -293,10 +294,13 @@ root; `verify` recomputes the index from the full pack and rejects a mismatch. S
 
 ### Checking in a browser
 
-`web/` holds a page that runs `verify`, `verify-certificate` and `verify-retrieval` in a
-browser. It is the same Rust code, compiled to WebAssembly, in one HTML file. Build it with
-Python 3 and [rustup](https://rustup.rs/), which installs the compiler version that the page
-needs:
+**[Open the checker](https://kdsmith18542.github.io/knowledgeops/)** to run `verify`,
+`verify-certificate` and `verify-retrieval` in a browser. It is the same Rust code, compiled to
+WebAssembly, in one HTML file. The online copy is published by hand, so it can be older than
+`main`.
+
+To build the page from `web/` yourself, use Python 3 and [rustup](https://rustup.rs/), which
+installs the compiler version that it needs:
 
 ```sh
 python3 web/build.py
@@ -323,8 +327,8 @@ command line for those. The page cannot make keys, signatures, packs or certific
 a pack.
 
 Someone who changes the page can change its answers, so build it yourself or get it from a
-source you trust. [Development](docs/development.md#publishing-it) describes how to publish the page
-on GitHub Pages and how to check a published copy.
+source you trust. [Development](docs/development.md#checking-a-published-copy) describes how to check
+the online copy.
 
 ### Importing vectors
 
