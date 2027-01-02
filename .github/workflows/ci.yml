@@ -29,17 +29,46 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Format check
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked --workspace
+
+  checker:
+    name: Browser checker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the page
+        run: python3 web/build.py
+      - name: Build it again in another folder and compare
+        run: |
+          git worktree add --quiet "$RUNNER_TEMP/again"
+          python3 "$RUNNER_TEMP/again/web/build.py"
+          cmp target/checker.html "$RUNNER_TEMP/again/target/checker.html"
+      - name: Build the command line
+        run: cargo build --locked
+      - name: Compare them in Chrome
+        run: python3 web/test.py --driver "$CHROMEWEBDRIVER/chromedriver"
+      - name: Compare them in Firefox
+        run: python3 web/test.py --driver "$GECKOWEBDRIVER/geckodriver"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checker
+          path: target/checker.html
+          if-no-files-found: error
 
   checks:
     name: Checks
-    needs: [test]
+    needs: [test, checker]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job above
         run: |
           echo "test: ${{ needs.test.result }}"
+          echo "checker: ${{ needs.checker.result }}"
           [ "${{ needs.test.result }}" = success ]
+          [ "${{ needs.checker.result }}" = success ]

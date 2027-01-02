@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>KnowledgeOps checker</title>
+<style>{{style}}</style>
+</head>
+<body>
+<header>
+<h1>KnowledgeOps checker</h1>
+<p>Check a pack, or a search made from one, before you rely on it. Your files stay on this
+device. This page is blocked from connecting to anything.</p>
+</header>
+<main>
+<noscript><p class="notice">This page needs JavaScript to run the check.</p></noscript>
+<form id="form" novalidate autocomplete="off">
+<fieldset>
+<legend>What do you want to check?</legend>
+<label class="choice"><input type="radio" name="check" value="pack" checked>
+<span><b>A pack</b><small>Is this the pack its publisher released?</small></span></label>
+<label class="choice"><input type="radio" name="check" value="certificate">
+<span><b>A search certificate</b><small>Are these the exact best matches? The pack is not needed.</small></span></label>
+<label class="choice"><input type="radio" name="check" value="result">
+<span><b>A search result with its pack</b><small>Are these the exact best matches in this pack?</small></span></label>
+</fieldset>
+
+<fieldset>
+<legend>Files to check</legend>
+<div class="field" data-for="pack result">
+<label for="pack">Pack</label>
+<input type="file" id="pack" accept=".json,application/json">
+</div>
+<div class="field" data-for="certificate">
+<label for="certificate">Certificate</label>
+<input type="file" id="certificate" accept=".json,application/json" aria-describedby="certificate-hint">
+<p class="hint" id="certificate-hint">The output of <code>certify</code>.</p>
+</div>
+<div class="field" data-for="result">
+<label for="claim">Search result</label>
+<input type="file" id="claim" accept=".json,application/json" aria-describedby="claim-hint">
+<p class="hint" id="claim-hint">The output of <code>query</code>.</p>
+</div>
+<div class="field" data-for="certificate result">
+<label for="query">Query</label>
+<input type="file" id="query" accept=".json,application/json" aria-describedby="query-hint">
+<p class="hint" id="query-hint">The vector you searched with. Use your own copy.</p>
+</div>
+<div class="field" data-for="certificate result">
+<label for="k">Number of results you asked for</label>
+<input type="text" id="k" inputmode="numeric" maxlength="20" class="short">
+</div>
+</fieldset>
+
+<fieldset>
+<legend>What do you have from the publisher?</legend>
+<p>Get this from the publisher directly, not from whoever gave you the files above.</p>
+<label class="choice"><input type="radio" name="trust" value="root" checked>
+<span><b>The pack root</b><small>64 letters and digits that identify one pack</small></span></label>
+<label class="choice"><input type="radio" name="trust" value="signature">
+<span><b>A public key</b><small>For a pack that comes with a signature</small></span></label>
+<div class="field" data-for="root">
+<label for="root">Pack root</label>
+<input type="text" id="root" maxlength="200" spellcheck="false" autocapitalize="none" autocorrect="off">
+</div>
+<div class="field" data-for="signature">
+<label for="key">Publisher's public key</label>
+<input type="file" id="key" accept=".json,application/json">
+</div>
+<div class="field" data-for="signature">
+<label for="signature">Signature</label>
+<input type="file" id="signature" accept=".json,application/json" aria-describedby="signature-hint">
+<p class="hint" id="signature-hint">This file can come from anywhere.</p>
+</div>
+</fieldset>
+
+<div class="actions">
+<button type="submit" id="start">Check</button>
+<button type="button" id="stop" hidden>Stop</button>
+<p id="status" role="status"></p>
+</div>
+</form>
+
+<section id="result" tabindex="-1" aria-labelledby="result-title" hidden>
+<h2 id="result-title"></h2>
+<div id="result-body"></div>
+</section>
+</main>
+<footer>
+<p>This page runs the same checks as the <code>kops-pack</code> command line. It is an early prototype.
+<a href="https://github.com/kdsmith18542/knowledgeops" rel="noreferrer">Source and documentation</a></p>
+</footer>
+<script type="text/plain" id="worker">{{worker}}</script>
+<script type="text/plain" id="wasm">{{wasm}}</script>
+<script>{{script}}</script>
+</body>
+</html>

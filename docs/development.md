@@ -17,8 +17,9 @@
 | `benchmarks/real-texts/` | Certificate sizes and times on real texts, and how to measure them again |
 | `examples/certificate-benchmark.rs` | The program that measures them |
 | `examples/` | Small synthetic entries and a real 4-snippet QuiltMesh pack with query and claimed-result fixtures |
+| `web/` | The browser checker: `src/lib.rs` passes files to the checks, `page.*` and `worker.js` are the page, `build.py` builds it and `test.py` tests it |
 | `docs/` | Design, prior art/roadmap and history of the former release-check work |
-| `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows |
+| `.github/workflows/ci.yml` | Format and test matrix on Linux x64/Arm64, macOS Intel and Windows, and the browser checker in Chrome and Firefox |
 | `.github/workflows/benchmark.yml` | Measures certificates on real texts embedded with DotProof |
 | `.github/workflows/recompute.yml` | Recomputes the QuiltMesh example with DotProof |
 | `.github/dependabot.yml` | Weekly grouped Cargo and GitHub Actions updates |
@@ -31,9 +32,31 @@ Requires Rust 1.88+ (developed with Rust 1.100).
 support it.
 
 ```sh
-cargo fmt --check
-cargo test --locked
+cargo fmt --all --check
+cargo test --locked --workspace
 ```
+
+## Browser checker
+
+```sh
+python3 web/build.py
+cargo build
+python3 web/test.py --driver chromedriver
+```
+
+`web/build.py` writes `target/checker.html` and prints its SHA-256. The compiler version is fixed
+in `web/rust-toolchain.toml`, because it decides the bytes of the WebAssembly module; update it by
+hand. Two builds of one commit on the same operating system and processor type give the same
+file, and CI checks this. Other systems can give a file with other bytes. The built page is not
+committed.
+
+`web/test.py` gives good, damaged and forged files to the page in a real browser and to
+`kops-pack`. Both must accept the same files and refuse the others for the same reasons. It
+needs a browser with its WebDriver: `chromedriver`, `geckodriver` or `WebKitWebDriver`. `--browser`
+names the browser's program if the driver does not find it.
+
+On a web server, also send `frame-ancestors 'none'` in a `Content-Security-Policy` header. A page
+cannot set that itself.
 
 ## Real fixture
 

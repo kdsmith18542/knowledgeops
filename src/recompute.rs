@@ -49,6 +49,32 @@ pub struct Query {
 }
 
 impl Query {
+    /// Read a query file: an array of integers, or an object with `vector` and
+    /// the `text` that was embedded.
+    pub fn from_json(bytes: &[u8]) -> Result<Self, String> {
+        let value: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|e| format!("parse query: {e}"))?;
+        let array = value
+            .get("vector")
+            .and_then(|v| v.as_array())
+            .or_else(|| value.as_array())
+            .ok_or_else(|| "query must be an int array or {\"vector\":[...]}".to_string())?;
+        let vector = array
+            .iter()
+            .map(|v| {
+                v.as_i64()
+                    .and_then(|n| i32::try_from(n).ok())
+                    .ok_or_else(|| "query values must be int32".to_string())
+            })
+            .collect::<Result<_, _>>()?;
+        let text = match value.get("text") {
+            None => None,
+            Some(serde_json::Value::String(text)) => Some(text.clone()),
+            Some(_) => return Err("query text must be a string".into()),
+        };
+        Ok(Self { vector, text })
+    }
+
     fn digest(&self) -> String {
         let mut vector = Vec::with_capacity(self.vector.len() * 4);
         for value in &self.vector {

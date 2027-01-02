@@ -4,6 +4,10 @@
 
 ### Added
 
+- A browser checker in `web/`: one HTML file that runs `verify`, `verify-certificate` and
+  `verify-retrieval` as WebAssembly, without an installation or any connection.
+  `web/build.py` builds it, and CI compares it with the command line in Chrome and Firefox.
+- `Query::from_json` in the library reads a query file.
 - Pack files take about a quarter of the space. `build` writes the packed layout
   `knowledgeops-pack-file/1`, which stores each vector as a packed string and leaves out the
   hashes that follow from an entry's content. On 1,069 real texts the file takes 4.78 MB
@@ -49,6 +53,11 @@
   changed and rebuilt passed every check.
 - The pack root also covers the chunking label and the entry count, which no hash
   covered before.
+
+### Fixed
+
+- A pack in the indented layout with vectors of different lengths is refused with the reason.
+  Previously verification stopped with a crash.
 
 ### Changed
 

@@ -301,6 +301,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "knowledgeops-checker"
+version = "0.1.0"
+dependencies = [
+ "knowledgeops-pack",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "knowledgeops-pack"
 version = "0.1.0"
 dependencies = [

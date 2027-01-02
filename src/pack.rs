@@ -527,6 +527,14 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
             ));
         }
     }
+    // The index is defined only over vectors of one length.
+    if pack
+        .entries
+        .iter()
+        .any(|entry| entry.vector.len() != pack.model.dimension)
+    {
+        return Err(errors);
+    }
     let expected = compute_roots(&pack.entries, &pack.model);
     if pack.roots.entry_count != pack.entries.len() {
         errors.push(format!(
