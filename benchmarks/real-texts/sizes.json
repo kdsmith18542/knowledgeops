@@ -3,10 +3,10 @@
   "packs": [
     {
       "entries": 50,
+      "indented_layout_bytes": 890241,
       "pack": "rust",
-      "pack_file_bytes": 890241,
+      "pack_file_bytes": 229434,
       "pack_root": "666b83daef1be88510713b7523dfe48378a58486f2152c5c3d2133778684ffe7",
-      "packed_form_bytes": 229397,
       "queries": 24,
       "results": [
         {
@@ -70,10 +70,10 @@
     },
     {
       "entries": 125,
+      "indented_layout_bytes": 2216874,
       "pack": "rust",
-      "pack_file_bytes": 2216874,
+      "pack_file_bytes": 564429,
       "pack_root": "1e1b9db7f613c90a65103b86bc40ae2cb2ce7a4a035d4e0d314d1aff7aaa16b8",
-      "packed_form_bytes": 564392,
       "queries": 24,
       "results": [
         {
@@ -137,10 +137,10 @@
     },
     {
       "entries": 250,
+      "indented_layout_bytes": 4444548,
       "pack": "rust",
-      "pack_file_bytes": 4444548,
+      "pack_file_bytes": 1139165,
       "pack_root": "79a3d2de9c77bb13122afc45ff2f5d2f3808391b3790280231cc6d405f27dfc9",
-      "packed_form_bytes": 1139128,
       "queries": 24,
       "results": [
         {
@@ -204,10 +204,10 @@
     },
     {
       "entries": 518,
+      "indented_layout_bytes": 9200143,
       "pack": "rust",
-      "pack_file_bytes": 9200143,
+      "pack_file_bytes": 2351389,
       "pack_root": "f96e735c1edcac08a8d137f08081189ff02449c396e11d9da64f0593b993c2ff",
-      "packed_form_bytes": 2351352,
       "queries": 24,
       "results": [
         {
@@ -271,10 +271,10 @@
     },
     {
       "entries": 50,
+      "indented_layout_bytes": 880000,
       "pack": "health",
-      "pack_file_bytes": 880000,
+      "pack_file_bytes": 220925,
       "pack_root": "763e6eedf4777f74aa5cf60302ef498778c44c97dd62ddfb65ac565f87e4302d",
-      "packed_form_bytes": 220888,
       "queries": 24,
       "results": [
         {
@@ -338,10 +338,10 @@
     },
     {
       "entries": 125,
+      "indented_layout_bytes": 2200635,
       "pack": "health",
-      "pack_file_bytes": 2200635,
+      "pack_file_bytes": 552791,
       "pack_root": "9603ae0379b295b39249d59fbe4590875c34bb624a3fbe89665895bf273aef93",
-      "packed_form_bytes": 552754,
       "queries": 24,
       "results": [
         {
@@ -405,10 +405,10 @@
     },
     {
       "entries": 250,
+      "indented_layout_bytes": 4401322,
       "pack": "health",
-      "pack_file_bytes": 4401322,
+      "pack_file_bytes": 1103269,
       "pack_root": "9d4e3c3401665d9e35ef2dccdc49a56e073cfad964981441dbb511d36120db10",
-      "packed_form_bytes": 1103232,
       "queries": 24,
       "results": [
         {
@@ -472,10 +472,10 @@
     },
     {
       "entries": 551,
+      "indented_layout_bytes": 9701051,
       "pack": "health",
-      "pack_file_bytes": 9701051,
+      "pack_file_bytes": 2432346,
       "pack_root": "045d7e56ac4a560928be8c9e6004db71626be646678267577acfbc6e10151ee7",
-      "packed_form_bytes": 2432309,
       "queries": 24,
       "results": [
         {
@@ -539,10 +539,10 @@
     },
     {
       "entries": 100,
+      "indented_layout_bytes": 1769274,
       "pack": "both",
-      "pack_file_bytes": 1769274,
+      "pack_file_bytes": 449454,
       "pack_root": "8cf4933283c16bfaac02f29e3d0d18a32981545b3b791be4da251a1c2a042043",
-      "packed_form_bytes": 449417,
       "queries": 48,
       "results": [
         {
@@ -606,10 +606,10 @@
     },
     {
       "entries": 250,
+      "indented_layout_bytes": 4416540,
       "pack": "both",
-      "pack_file_bytes": 4416540,
+      "pack_file_bytes": 1116313,
       "pack_root": "a53c17abc3208c6338c80a94069c1ccbc5a46d7bf0bcd30ea21984d5ef8aca98",
-      "packed_form_bytes": 1116276,
       "queries": 48,
       "results": [
         {
@@ -673,10 +673,10 @@
     },
     {
       "entries": 500,
+      "indented_layout_bytes": 8844901,
       "pack": "both",
-      "pack_file_bytes": 8844901,
+      "pack_file_bytes": 2241527,
       "pack_root": "769bec554dabe16143ac61db1aa30b7930e5d318cfc18769f18d97abc294f0f7",
-      "packed_form_bytes": 2241490,
       "queries": 48,
       "results": [
         {
@@ -740,10 +740,10 @@
     },
     {
       "entries": 1069,
+      "indented_layout_bytes": 18900226,
       "pack": "both",
-      "pack_file_bytes": 18900226,
+      "pack_file_bytes": 4782829,
       "pack_root": "a4a8b4f7149cb9608969a7ae9b7b93677689d5f315f5ecbc39814b68401d654f",
-      "packed_form_bytes": 4782792,
       "queries": 48,
       "results": [
         {

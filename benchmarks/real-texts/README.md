@@ -6,12 +6,12 @@ are on real texts, with exact vectors from DotProof.
 ## Result
 
 **On these texts a certificate saves little.** At `k` = 5 a typical one takes 81% to 87% of the
-space of the whole pack stored with the same packed vectors. It is smaller because it leaves
+space of the whole pack file. It is smaller because it leaves
 out most texts. It holds nearly as many vectors as the pack.
 
 Sizes at `k` = 5, with the median certificate over the queries:
 
-| Pack | Entries | Pack file | Packed form | Certificate | Share of packed form, median (range) | Entries pruned | Vectors held |
+| Pack | Entries | Earlier layout | Pack file | Certificate | Share of pack file, median (range) | Entries pruned | Vectors held |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Rust errors | 50 | 0.89 MB | 0.23 MB | 0.19 MB | 84% (83% to 86%) | 0 | 50 |
 | | 125 | 2.22 MB | 0.56 MB | 0.47 MB | 83% (83% to 85%) | 6 | 125 |
@@ -26,10 +26,10 @@ Sizes at `k` = 5, with the median certificate over the queries:
 | | 500 | 8.84 MB | 2.24 MB | 1.85 MB | 82% (76% to 83%) | 232 | 500 |
 | | 1,069 | 18.90 MB | 4.78 MB | 3.90 MB | 81% (67% to 83%) | 636 | 1,057 |
 
-- **Pack file** is what `build` writes: indented JSON with one number per line.
-- **Packed form** is the same header, ids, sources and texts with each vector stored as a
-  certificate stores it, and without the hashes that a checker recomputes. It is the fair
-  comparison, and a checker can confirm the pack root from it.
+- **Pack file** is what `build` writes: the header, ids, sources and texts, with each vector stored
+  as a certificate stores it.
+- **Earlier layout** is the indented JSON that `build` wrote before, with one number per line. It
+  holds the same pack with the same root.
 - **Vectors held** counts one for a returned or single entry and two for a pruned subtree, whose
   box takes two vectors.
 
@@ -56,19 +56,19 @@ only 2 to 4 percentage points.
 
 ### Time
 
-Milliseconds at `k` = 5 on a GitHub `ubuntu-24.04` runner (AMD EPYC 9V74, one thread, Rust compiler 1.100.1),
+Milliseconds at `k` = 5 on a GitHub `ubuntu-24.04` runner (Intel Xeon Platinum 8573C, one thread, Rust compiler 1.100.1),
 with files already in memory. Each value is the fastest of three runs, and the median over the queries.
 
 | | Rust errors, 518 | Health, 551 | Both, 1,069 |
 | --- | --- | --- | --- |
-| Check a certificate | 13.7 | 11.7 | 21.7 |
-| Check the result with the packed form | 22.5 | 23.8 | 47.1 |
-| Check the result with the pack file | 34.2 | 36.3 | 71.3 |
-| Search a pack that was checked before | 1.3 | 1.4 | 2.6 |
-| Make a certificate | 35.7 | 38.5 | 75.7 |
-| Build the pack | 18.2 | 19.5 | 39.0 |
+| Check a certificate | 16.5 | 13.7 | 26.6 |
+| Check the result with the pack file | 33.4 | 35.0 | 69.7 |
+| Check the result with the earlier layout | 41.4 | 43.8 | 86.5 |
+| Search a pack that was checked before | 1.3 | 1.4 | 2.8 |
+| Make a certificate | 43.9 | 46.4 | 93.2 |
+| Build the pack | 23.4 | 24.8 | 48.6 |
 
-Checking a certificate takes 46% to 61% as long as checking the packed form. A checker with several
+Checking a certificate takes 38% to 49% as long as checking the pack file. A checker with several
 questions about one pack does better with the pack: it is checked once, and each exact search then
 takes under 3 milliseconds.
 

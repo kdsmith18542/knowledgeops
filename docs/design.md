@@ -52,8 +52,9 @@ Source: root Rust crate `knowledgeops-pack`, binary `kops-pack`.
 
 Implemented:
 
-- canonical JSON pack with model binding, per-entry text/vector/leaf SHA-256
-  hashes, corpus, vector and entry Merkle roots and an authenticated pruning-index root;
+- canonical pack with model binding, per-entry text/vector/leaf SHA-256 hashes, corpus,
+  vector and entry Merkle roots and an authenticated pruning-index root;
+- a compact JSON [pack file](#pack-file) with packed vectors;
 - one pack root over the whole pack, supplied by the checker (see
   [Pack root](#pack-root));
 - detached publisher signatures over the pack root (see
@@ -80,7 +81,8 @@ Implemented:
   returned/boundary/sampled audit target selection (`src/policy.rs`);
 - compact exact top-k certificates with authenticated pruning bounds
   (`certify`, `verify-certificate`, `src/index.rs`, `src/packed.rs`,
-  `src/certificate.rs`).
+  `src/certificate.rs`);
+- `convert` and `entries`, which move a pack to the packed file layout and print its entries.
 
 Not yet implemented:
 
@@ -138,6 +140,37 @@ format 0.2 had no `ranking` field and ranked by the raw dot product, and format 
 had no authenticated pruning-index root. Packs in all older formats are refused and
 must be rebuilt from their entries. Merkle roots do not change between 0.2 and 0.3;
 0.4 adds `index_root` and changes the pack root.
+
+## Pack file
+
+Source: `src/pack_file.rs`. The file layout is separate from the pack format. It is not part of
+the pack root, so the same pack has the same root and signatures in every layout.
+
+**Packed layout.** `build` and `convert` write one JSON object on one line:
+
+| Field | Contents |
+| --- | --- |
+| `format` | `knowledgeops-pack-file/1` |
+| `header` | the fields under the [pack root](#pack-root): `format`, `model`, `vector_encoding`, `ranking`, `chunking` and `roots` |
+| `entries` | the `id`, `source`, `text` and `vector` of each entry |
+
+`vector` is a string in the encoding of [packed integers](#compact-top-k-certificates), with
+the model dimension in `header` as its length. Each vector has one encoding, and any other is
+refused. An entry's `text_sha256`, `vector_sha256` and `leaf_sha256` are left out, because they
+follow from its content, and are computed on reading.
+
+**Indented layout.** Earlier versions wrote the whole pack as indented JSON, with the vector as a
+list of numbers and the three hashes beside each entry. Its `format` is the pack format. It is
+still read, and no longer written.
+
+**Reading.** Missing, unknown and repeated fields, other layouts, a vector of zeros and trailing
+data are refused. Only `ranking` may be missing, and verification then refuses the pack. A pack that was read is not verified: the header is taken from the file as it
+stands, and verification compares its roots with the entries and its pack root with the trusted
+root. A changed entry still contradicts the roots in the header, so `root`, `sign` and `convert`
+find damage without a trusted root. What the three hashes added was naming the damaged entry.
+
+**Writing.** A pack with an entry that does not match its hashes or the model dimension is not
+written, since the packed layout could not show the difference.
 
 ## Pack signatures
 
@@ -411,13 +444,12 @@ It needs no pack file. Format 1 certificates are refused; make them again with `
 costs two. Distinct topics let whole subtrees be pruned. Bounding boxes are
 loose in many dimensions, so for loosely related texts almost nothing larger than a pair
 can be pruned, and the certificate holds about as many vectors as the pack. It is then
-smaller than the JSON pack only through packed integers and omitted texts, and saves
-nothing in vectors over a pack stored the same way. The header and claim take about 1 KB,
-so the certificate for a pack of one or two short entries can be larger than the pack. The
+smaller than the pack file only through omitted texts. The header and claim take about 1 KB,
+so the certificate for a small pack with short texts can be larger than the pack. The
 README lists [measured sizes](../README.md#compact-top-k-certificates).
 
 On [real texts](../benchmarks/real-texts/README.md) the median certificate at `k` = 5 takes 81% to
-87% of the space of the pack with packed vectors, for one subject and for distinct topics alike. Most
+87% of the space of the pack file, for one subject and for distinct topics alike. Most
 subtrees that can be pruned there are pairs, which save nothing. Bounds on single
 entries, such as a committed rounded copy of each vector with its rounding error, could save more. They
 would need a new pack format.

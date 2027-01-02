@@ -51,6 +51,7 @@ fn checking_commands<'a>(pack: &'a str, claimed: &'a str) -> Vec<Vec<&'a str>> {
             "--samples",
             "4",
         ],
+        vec!["entries", "--pack", pack],
         vec!["margin", "--pack", pack, "--query", QUERY, "--k", "3"],
         vec!["audit-plan", "--pack", pack, "--query", QUERY, "--k", "3"],
     ]
@@ -71,24 +72,21 @@ fn forge(dir: &Path) -> (PathBuf, PathBuf) {
     let pack = read(PACK);
     let query: Vec<i64> = serde_json::from_value(read(QUERY)).unwrap();
     let doubled: Vec<i64> = query.iter().map(|v| v * 2).collect();
+    let output = run(&["entries", "--pack", PACK, "--root", QUILTMESH_ROOT]);
     let mut lines = String::new();
-    for entry in pack["entries"].as_array().unwrap() {
-        let vector = if entry["id"] == "qm-shared-1" {
-            serde_json::json!(doubled)
-        } else {
-            entry["vector"].clone()
-        };
-        let line = serde_json::json!({
-            "id": entry["id"], "source": entry["source"], "text": entry["text"], "vector": vector,
-        });
-        lines.push_str(&format!("{line}\n"));
+    for line in String::from_utf8(output.stdout).unwrap().lines() {
+        let mut entry: serde_json::Value = serde_json::from_str(line).unwrap();
+        if entry["id"] == "qm-shared-1" {
+            entry["vector"] = serde_json::json!(doubled);
+        }
+        lines.push_str(&format!("{entry}\n"));
     }
     std::fs::create_dir_all(dir).unwrap();
     let entries = dir.join("entries.jsonl");
     let forged = dir.join("forged.json");
     let claimed = dir.join("claimed.json");
     std::fs::write(&entries, lines).unwrap();
-    let model = &pack["model"];
+    let model = &pack["header"]["model"];
     let text = |field: &str| model[field].as_str().unwrap().to_string();
     let output = run(&[
         "build",
@@ -111,7 +109,7 @@ fn forge(dir: &Path) -> (PathBuf, PathBuf) {
         "--dimension",
         &model["dimension"].to_string(),
         "--chunking",
-        pack["chunking"].as_str().unwrap(),
+        pack["header"]["chunking"].as_str().unwrap(),
     ]);
     assert!(output.status.success());
 

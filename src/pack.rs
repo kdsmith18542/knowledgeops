@@ -19,6 +19,7 @@ const PACK_ROOT_DOMAIN: &str = "knowledgeops:pack-root:v2";
 /// The model that made the vectors. Each hash is 64 lowercase hexadecimal digits
 /// or [`UNSPECIFIED`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct ModelBinding {
     pub name: String,
     pub weights_sha256: String,
@@ -30,6 +31,7 @@ pub struct ModelBinding {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Entry {
     pub id: String,
     pub source: String,
@@ -41,6 +43,7 @@ pub struct Entry {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Roots {
     pub corpus_root: String,
     pub vector_root: String,
@@ -51,6 +54,7 @@ pub struct Roots {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Pack {
     pub format: String,
     pub model: ModelBinding,
@@ -66,6 +70,7 @@ pub struct Pack {
 /// Everything in a pack except its entries. The pack root is a hash of these
 /// fields; the entries are covered through the three Merkle roots.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct PackHeader {
     pub format: String,
     pub model: ModelBinding,
@@ -100,6 +105,17 @@ impl PackHeader {
 }
 
 impl Pack {
+    /// The entries without their hashes, as [`build_pack`] takes them.
+    pub fn raw_entries(&self) -> Vec<RawEntry> {
+        let raw = self.entries.iter().map(|entry| RawEntry {
+            id: entry.id.clone(),
+            source: entry.source.clone(),
+            text: entry.text.clone(),
+            vector: entry.vector.clone(),
+        });
+        raw.collect()
+    }
+
     pub fn header(&self) -> PackHeader {
         PackHeader {
             format: self.format.clone(),
@@ -278,18 +294,7 @@ pub fn build_pack(
     }
     let mut entries = Vec::with_capacity(by_id.len());
     for (_, raw) in by_id {
-        let corpus = corpus_leaf(&raw.id, &raw.source, &raw.text);
-        let vector = vector_leaf(&raw.id, &model, &raw.vector);
-        let leaf = entry_leaf(corpus, vector);
-        entries.push(Entry {
-            id: raw.id,
-            source: raw.source,
-            text_sha256: hex(&crate::merkle::sha256(raw.text.as_bytes())),
-            text: raw.text,
-            vector_sha256: vector_sha256(&raw.vector),
-            vector: raw.vector,
-            leaf_sha256: hex(&leaf),
-        });
+        entries.push(seal_entry(raw, &model));
     }
     let roots = compute_roots(&entries, &model);
     Ok(Pack {
@@ -301,6 +306,21 @@ pub fn build_pack(
         entries,
         roots,
     })
+}
+
+/// An entry with the hashes that follow from its content.
+pub(crate) fn seal_entry(raw: RawEntry, model: &ModelBinding) -> Entry {
+    let corpus = corpus_leaf(&raw.id, &raw.source, &raw.text);
+    let vector = vector_leaf(&raw.id, model, &raw.vector);
+    Entry {
+        id: raw.id,
+        source: raw.source,
+        text_sha256: hex(&crate::merkle::sha256(raw.text.as_bytes())),
+        text: raw.text,
+        vector_sha256: vector_sha256(&raw.vector),
+        vector: raw.vector,
+        leaf_sha256: hex(&entry_leaf(corpus, vector)),
+    }
 }
 
 const NO_ENTRIES: &str = "pack has no entries";
@@ -634,14 +654,16 @@ pub fn verify_leaf_proof(
     Ok(())
 }
 
+/// Read a pack file in either layout of [`crate::pack_file`]. This does not
+/// verify the pack.
 pub fn load_pack(path: &Path) -> Result<Pack, String> {
     let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("parse {}: {e}", path.display()))
+    Pack::from_json(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Write a pack file in the packed layout.
 pub fn save_pack(pack: &Pack, path: &Path) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(pack).map_err(|e| format!("serialize pack: {e}"))?;
-    fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
+    fs::write(path, pack.to_json()?).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
 pub fn read_entries(path: &Path) -> Result<Vec<RawEntry>, String> {

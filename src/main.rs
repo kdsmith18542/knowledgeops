@@ -20,11 +20,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+const OWN_ROOT_NOTE: &str =
+    "note: this root was computed from the pack itself and does not show who made it";
+
 fn usage() -> ! {
     eprintln!(
         "kops-pack commands:
   build --entries FILE --out FILE [--model-name NAME --weights-sha256 H --config-sha256 H --tokenizer-sha256 H --arithmetic A --activation-bits N --dimension N --chunking TEXT]
   root --pack FILE
+  convert --pack FILE --out FILE [--root HEX]
+  entries --pack FILE --root HEX
   keygen --out DIR (--password-env VAR | --unencrypted)
   sign --pack FILE --key FILE --out FILE [--password-env VAR] [--root HEX]
   verify --pack FILE --root HEX
@@ -45,6 +50,8 @@ fn usage() -> ! {
 For a signed pack, give --signature FILE --trust FILE in place of --root HEX, or as
 well as it. --trust is the publisher's public key, obtained from the publisher and
 not from the source of the pack or signature.
+convert writes an existing pack in the current file layout, with the same root. entries
+prints a pack's entries as build takes them.
 A model hash given to build is 64 hexadecimal digits. --claimed takes the output of query.
 audit-start picks entries and writes their texts for DotProof.Embed; audit-finish
 compares the vectors it computed with the pack. audit and audit-retrieval check hashes only.
@@ -124,6 +131,8 @@ fn options_of(command: &str) -> (&'static [&'static str], &'static [&'static str
             "--chunking",
         ],
         "root" => &["--pack"],
+        "convert" => &["--pack", "--out", "--root", "--signature", "--trust"],
+        "entries" => &["--pack", "--root", "--signature", "--trust"],
         "keygen" => return (&["--out", "--password-env"], &["--unencrypted"]),
         "sign" => &["--pack", "--key", "--out", "--password-env", "--root"],
         "verify" => &["--pack", "--root", "--signature", "--trust"],
@@ -378,6 +387,47 @@ fn sign(args: &Options) -> Result<(), String> {
     Ok(())
 }
 
+/// Write a pack in the current file layout. A pack that is damaged, or is not the
+/// one that the root or signature names, is not written.
+fn convert(args: &Options) -> Result<(), String> {
+    let pack = load_pack(Path::new(&args.required("--pack")))?;
+    let out = PathBuf::from(args.required("--out"));
+    let authenticated = ["--root", "--signature", "--trust"]
+        .iter()
+        .any(|name| args.has(name));
+    if authenticated {
+        verify_pack(&pack, &trusted_root(args)?)
+    } else {
+        check_consistency(&pack)
+    }
+    .map_err(|e| e.join("\n"))?;
+    write_new(&out, &pack.to_json()?, false)?;
+    println!(
+        "wrote pack with {} entries -> {}",
+        pack.entries.len(),
+        out.display()
+    );
+    println!("pack root: {}", hex(&pack.header().pack_root()));
+    if !authenticated {
+        eprintln!("{OWN_ROOT_NOTE}");
+    }
+    Ok(())
+}
+
+/// Print a pack's entries as JSON lines that `build` accepts.
+fn entries(args: &Options) -> Result<(), String> {
+    let trusted = trusted_root(args)?;
+    let pack = load_pack(Path::new(&args.required("--pack")))?;
+    verify_pack(&pack, &trusted).map_err(|e| e.join("\n"))?;
+    for entry in pack.raw_entries() {
+        println!(
+            "{}",
+            serde_json::to_string(&entry).map_err(|e| e.to_string())?
+        );
+    }
+    Ok(())
+}
+
 fn parse_query(path: &Path) -> Result<Vec<i32>, String> {
     read_query(path).map(|query| query.vector)
 }
@@ -560,11 +610,11 @@ fn main() {
             let pack = load_pack(&PathBuf::from(args.required("--pack")))?;
             check_consistency(&pack).map_err(|e| e.join("\n"))?;
             println!("{}", hex(&pack.header().pack_root()));
-            eprintln!(
-                "note: this root was computed from the pack itself and does not show who made it"
-            );
+            eprintln!("{OWN_ROOT_NOTE}");
             Ok(())
         })(),
+        "convert" => convert(&args),
+        "entries" => entries(&args),
         "keygen" => keygen(&args),
         "sign" => sign(&args),
         "verify" => (|| {
