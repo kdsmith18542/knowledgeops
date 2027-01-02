@@ -4,15 +4,15 @@
 
 | Path | Contents |
 | --- | --- |
-| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, authenticated pruning index, compact top-k certificates, exact integer retrieval, audits, DotProof adapter and bounds |
+| `src/` | Rust crate `knowledgeops-pack` and `kops-pack` CLI: pack format, Merkle commitments, publisher signatures, index of rounded vector copies, compact top-k certificates, exact integer retrieval, audits, DotProof adapter and bounds |
 | `tests/prototype.rs` | Library integration tests, including the real QuiltMesh/Qwen3 fixture |
 | `tests/ranking.rs` | Exact cosine ranking compared with an independent big-integer calculation |
 | `tests/recompute.rs` | Recomputed audits, with a stand-in for the model: false vectors, incomplete answers, picks and odds |
 | `tests/signing.rs` | Key and signature files, refused signatures and files made by another implementation |
-| `tests/pack_file.rs` | Both layouts of a pack file, `convert` and `entries`, and altered files that must be refused |
-| `tests/fixtures/` | The QuiltMesh pack in the earlier file layout, and a test-only key, encrypted, with its public key and a signature. Its seeds and password are in `tests/signing.rs`. Never trust this key |
+| `tests/pack_file.rs` | Both layouts of a pack file, upgrades with `convert`, `entries`, and altered files that must be refused |
+| `tests/fixtures/` | The QuiltMesh pack in format 0.4 and the earlier file layout, and a test-only key, encrypted, with its public key and signatures for both formats. Its seeds and password are in `tests/signing.rs`. Never trust this key |
 | `tests/refusals.rs` | Malformed packs, claims and command lines that must be refused |
-| `tests/certificate.rs` | Compact top-k certificates, bounds, sizes, forgeries and the certificate CLI |
+| `tests/certificate.rs` | Compact top-k certificates, sizes, forgeries, false copies and the certificate CLI |
 | `tests/cli.rs` | `kops-pack` command tests |
 | `benchmarks/real-texts/` | Certificate sizes and times on real texts, and how to measure them again |
 | `examples/certificate-benchmark.rs` | The program that measures them |
@@ -116,13 +116,12 @@ vectors; model/config/tokenizer SHA-256 values match DotProof's pinned hashes.
 It is a small 4-snippet fixture, not a claim about retrieval quality on a full
 corpus. The source snippets are in `examples/quiltmesh-snippets.jsonl`. The query is in
 `examples/quiltmesh-query.json` as a vector only. Its text was not recorded, so that vector
-cannot be recomputed. The pack is format 0.4, including `index_root` for compact
-certificates. `tests/fixtures/quiltmesh-pack-indented.json` is the same pack in the earlier file
-layout, which must stay readable.
+cannot be recomputed. `tests/fixtures/quiltmesh-pack-indented.json` is the same pack in format 0.4 and
+the earlier file layout. `convert` must turn it into the example pack, byte for byte.
 
 Its pack root is
-`08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d`.
-When the fixture changes, replace both files, update this value, the README, `QUILTMESH_ROOT`
+`e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da`.
+When the fixture or the pack format changes, update this value, the README, `QUILTMESH_ROOT`
 in the test files and `ROOT` in `.github/workflows/recompute.yml`, write
 `examples/quiltmesh-claimed.json` again with `query`, and sign the new root with the
 test-only key in `tests/fixtures/`.

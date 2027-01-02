@@ -15,7 +15,7 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 ## Status
 
 - **Implemented:** canonical pack format with model binding, corpus/vector/entry
-  Merkle roots, an authenticated pruning-index root and one pack root over the whole
+  Merkle roots, an index root over rounded vector copies and one pack root over the whole
   pack; verification and Merkle inclusion proofs against a pack root that the checker
   supplies; publisher signatures over the pack root with Ed25519 and ML-DSA-65
   together; top-k by cosine similarity, decided exactly with integers, with
@@ -40,10 +40,10 @@ RAG release-check work is kept only in [history](docs/history.md) and Git.
 - **Browser checker:** one HTML file that checks packs, signatures, certificates and search
   results without an installation. [Open the checker](https://kdsmith18542.github.io/knowledgeops/)
   or see [Checking in a browser](#checking-in-a-browser).
-- **Benchmark:** certificates measured on 1,069 real texts with DotProof vectors. They save
-  little there; see [Certificates on real texts](benchmarks/real-texts/README.md).
-- **Next:** smaller certificates for real texts, QuiltMesh lease integration and benchmarks against
-  other projects.
+- **Benchmark:** certificates measured on 1,069 real texts with DotProof vectors. A typical one
+  takes about a fifth of the space of the pack.
+  See [Certificates on real texts](benchmarks/real-texts/README.md).
+- **Next:** QuiltMesh lease integration and benchmarks against other projects.
 - DotProof is the pinned exact-embedding backend; it is not rewritten here.
 - Samay is a separate project and is not part of this repository.
 
@@ -67,7 +67,7 @@ cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confide
 The QuiltMesh example is checked against its published pack root:
 
 ```sh
-ROOT=08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d
+ROOT=e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da
 cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
 cargo run --quiet -- margin --pack examples/quiltmesh-pack.json --root "$ROOT" \
@@ -127,14 +127,14 @@ from the received file does not show who made it.
 
 A signature can take the place of the root; see [Signed packs](#signed-packs).
 
-Packs in formats 0.1, 0.2 and 0.3 are refused. See the [changelog](CHANGELOG.md)
-to rebuild one.
+Packs in older formats are refused. [Upgrade](#pack-files) a pack in format 0.4 with `convert`. See
+the [changelog](CHANGELOG.md) to rebuild one in format 0.1, 0.2 or 0.3.
 
 ### Pack files
 
 `build` writes a pack as one line of JSON with packed vectors. Earlier versions wrote indented
 JSON with one number per line, which takes about four times the space. Every command reads both
-layouts, and a pack has the same root in both, so roots and signatures stay valid.
+layouts, and a pack has the same root in both.
 
 `convert` writes an existing pack in the new layout. It keeps the original and never replaces a
 file:
@@ -144,7 +144,21 @@ cargo run --quiet -- convert --pack old-pack.json --out pack.json --root "$ROOT"
 ```
 
 Without `--root` or a signature it checks the pack only against its own hashes, as `root`
-does. Older builds of `kops-pack` cannot read the new layout.
+does.
+
+**Packs in format 0.4.** The same command upgrades them to format 0.5. It needs only the pack, since
+the new index follows from the stored vectors. The pack gets a new root, which `convert` prints, so
+publish that root and sign the new pack with your existing key:
+
+```sh
+cargo run --quiet -- convert --pack old-pack.json --out pack.json --root "$OLD_ROOT"
+cargo run --quiet -- sign --pack pack.json --key keys/signing-key.json \
+  --password-env KOPS_KEY_PASSWORD --out pack.sig.json
+```
+
+`--root`, or the old signature with `--trust`, is for the old pack. Roots and signatures for the old
+pack do not cover the new one, certificates have to be made again with `certify`, and older builds of
+`kops-pack` cannot read packs in format 0.5.
 
 `entries` prints the entries of a pack as JSON lines that `build` accepts:
 
@@ -261,35 +275,37 @@ cargo run --quiet -- verify-certificate --certificate /tmp/certificate.json --ro
   --query examples/quiltmesh-query.json --k 3
 ```
 
-The certificate holds the pack header, the claimed result and a proof over the pack's
-index. The proof has the returned entries with their text, the id and vector of other
-entries that are checked one by one, and pruned subtrees. A pruned subtree has a bounding
-box and norm bounds, and its exact upper bound on the cosine must be strictly below the
-k-th score. The checker recomputes everything else from these parts, compares the result
-with the index root under the trusted pack root, and checks every field of the claim and
-that every entry is accounted for.
+The certificate holds the pack header, the claimed result and one item for every entry of the
+pack: the returned entries with their text, the id and vector of entries that score close to them,
+and for all others a copy of the vector rounded to four bits per number. An exact upper bound on
+the cosine follows from that copy, and it must be strictly below the k-th score. The checker
+computes the index root from all items, compares it with the one under the trusted pack root, and
+checks every field of the claim.
 
-The output is one line of JSON with packed vectors:
+The output is one line of JSON:
 
 | Pack | Vectors | Pack file | Certificate |
 | --- | --- | --- | --- |
-| QuiltMesh example, 4 entries, `k` = 3 | 1,024 numbers | 16,283 bytes | 16,924 bytes |
-| Rust error explanations, 518 entries, `k` = 5 | 1,024 numbers | 2.35 MB | 1.93 MB |
-| Health answers on 48 topics, 551 entries, `k` = 5 | 1,024 numbers | 2.43 MB | 2.03 MB |
-| Synthetic, 2,000 entries in 20 tight topics, `k` = 5 | 1,024 numbers | 8.28 MB | 0.80 MB |
-| Synthetic, 1,000 loosely related entries, `k` = 5 | 1,024 numbers | 4.14 MB | 3.67 MB |
+| QuiltMesh example, 4 entries, `k` = 3 | 1,024 numbers | 16,283 bytes | 13,804 bytes |
+| Rust error explanations, 518 entries, `k` = 5 | 1,024 numbers | 2.35 MB | 0.53 MB |
+| Health answers on 48 topics, 551 entries, `k` = 5 | 1,024 numbers | 2.43 MB | 0.48 MB |
+| Both combined, 1,069 entries, `k` = 5 | 1,024 numbers | 4.78 MB | 0.91 MB |
+| Synthetic, 2,000 entries in 20 tight topics, `k` = 5 | 1,024 numbers | 8.28 MB | 1.88 MB |
+| Synthetic, 1,000 loosely related entries, `k` = 5 | 1,024 numbers | 4.14 MB | 1.10 MB |
 
-The Rust and health rows are real texts, with the median certificate over 24 queries each. Their
-certificates hold about as many vectors as the pack, and are smaller only because they
-leave out most texts, which saves under a fifth. Pruning saves much only when topics are
-far tighter than in these texts, as in the synthetic pack with 20 topics.
-[Certificates on real texts](benchmarks/real-texts/README.md) has all sizes and times. When most
-entries of a small pack are returned, as in the QuiltMesh example, the certificate is larger than
-the pack.
+The Rust, health and combined rows are real texts, with the median certificate over 24, 24 and 48
+queries. [Certificates on real texts](benchmarks/real-texts/README.md) has all sizes and times.
+
+**When to send the pack instead.** A signed pack is checked once, and every exact search after that
+takes a few milliseconds. On the real texts, sending it once takes less data than certificates from
+the fifth or sixth question on. Use certificates for someone who checks a few answers, or who may not
+have the other texts. A certificate does not keep the other entries secret: their rounded copies show
+roughly what each text is about.
 
 A certificate does not show that the vectors are the model's output; use a
-[recomputed audit](#recomputed-audits) for that. It trusts the index bounds under the pack
-root; `verify` recomputes the index from the full pack and rejects a mismatch. See
+[recomputed audit](#recomputed-audits) for that. Its checker takes the rounded copies on the word of
+whoever published the pack root. `verify` recomputes every copy from the full pack and rejects a false
+one, so have someone you trust verify the whole pack once. See
 [Design](docs/design.md#compact-top-k-certificates).
 
 ### Checking in a browser
@@ -372,9 +388,8 @@ entries in id order, and `verify` refuses a pack that breaks any of these rules.
 - KnowledgeOps does not run the embedding model. A recomputed audit is only as
   trustworthy as whoever ran DotProof, and it shows nothing about entries it did not pick.
 - `audit` and `audit-retrieval` check hashes, not embeddings.
-- A compact certificate relies on the pruning-index bounds committed by the trusted pack
-  root and does not recompute embeddings. Its size depends on how much of the index can be
-  pruned. On the real texts measured so far it holds nearly as many vectors as the pack.
+- A compact certificate relies on the rounded copies committed by the trusted pack root and does not
+  recompute embeddings. It grows with the pack: every entry takes at least about 800 bytes.
 - QuiltMesh lease integration and MCP packaging are not implemented.
 
 ## License

@@ -4,8 +4,8 @@ use knowledgeops_pack::certificate::{verify_certificate, TopKCertificate};
 use knowledgeops_pack::dotproof::{entries_from_dotproof, read_texts_jsonl};
 use knowledgeops_pack::merkle::{hex, parse_hex};
 use knowledgeops_pack::pack::{
-    build_pack, check_consistency, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
-    TrustedRoot, UNSPECIFIED,
+    build_pack, check_consistency, load_pack, read_entries, save_pack, upgrade_pack, verify_pack,
+    ModelBinding, TrustedRoot, PREVIOUS_FORMAT, UNSPECIFIED,
 };
 use knowledgeops_pack::policy::{plan_retrieval_audit, retrieval_margin};
 use knowledgeops_pack::recompute::{
@@ -20,6 +20,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+const NEW_ROOT_NOTE: &str =
+    "note: the pack was upgraded and has a new root; its old root and signatures do not cover it";
 const OWN_ROOT_NOTE: &str =
     "note: this root was computed from the pack itself and does not show who made it";
 
@@ -50,8 +52,9 @@ fn usage() -> ! {
 For a signed pack, give --signature FILE --trust FILE in place of --root HEX, or as
 well as it. --trust is the publisher's public key, obtained from the publisher and
 not from the source of the pack or signature.
-convert writes an existing pack in the current file layout, with the same root. entries
-prints a pack's entries as build takes them.
+convert writes an existing pack in the current file layout, with the same root. It upgrades
+a pack in format 0.4, which gives it a new root to publish and sign; --root is then the old
+root. entries prints a pack's entries as build takes them.
 A model hash given to build is 64 hexadecimal digits. --claimed takes the output of query.
 audit-start picks entries and writes their texts for DotProof.Embed; audit-finish
 compares the vectors it computed with the pack. audit and audit-retrieval check hashes only.
@@ -387,20 +390,25 @@ fn sign(args: &Options) -> Result<(), String> {
     Ok(())
 }
 
-/// Write a pack in the current file layout. A pack that is damaged, or is not the
-/// one that the root or signature names, is not written.
+/// Write a pack in the current file layout and format. A pack that is damaged, or
+/// is not the one that the root or signature names, is not written.
 fn convert(args: &Options) -> Result<(), String> {
-    let pack = load_pack(Path::new(&args.required("--pack")))?;
+    let mut pack = load_pack(Path::new(&args.required("--pack")))?;
     let out = PathBuf::from(args.required("--out"));
     let authenticated = ["--root", "--signature", "--trust"]
         .iter()
         .any(|name| args.has(name));
-    if authenticated {
-        verify_pack(&pack, &trusted_root(args)?)
+    let trusted = authenticated.then(|| trusted_root(args)).transpose()?;
+    let upgraded = pack.format == PREVIOUS_FORMAT;
+    if upgraded {
+        pack = upgrade_pack(&pack, trusted.as_ref()).map_err(|e| e.join("\n"))?;
     } else {
-        check_consistency(&pack)
+        match &trusted {
+            Some(trusted) => verify_pack(&pack, trusted),
+            None => check_consistency(&pack),
+        }
+        .map_err(|e| e.join("\n"))?;
     }
-    .map_err(|e| e.join("\n"))?;
     write_new(&out, &pack.to_json()?, false)?;
     println!(
         "wrote pack with {} entries -> {}",
@@ -408,6 +416,9 @@ fn convert(args: &Options) -> Result<(), String> {
         out.display()
     );
     println!("pack root: {}", hex(&pack.header().pack_root()));
+    if upgraded {
+        eprintln!("{NEW_ROOT_NOTE}");
+    }
     if !authenticated {
         eprintln!("{OWN_ROOT_NOTE}");
     }

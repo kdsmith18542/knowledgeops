@@ -4,6 +4,13 @@
 
 ### Added
 
+- Certificates hold a 4-bit rounded copy of the vector in place of most full vectors, with an exact
+  bound that rules the entry out. On 1,069 real texts a typical certificate
+  at `k` = 5 takes 0.91 MB instead of 3.90 MB, which is 19% of the pack file instead of 81%.
+  `benchmarks/real-texts/check-certificates.py` checks the benchmark's certificates with a second
+  implementation.
+- `convert` upgrades a pack in format 0.4 to format 0.5 from its stored vectors. Library function
+  `upgrade_pack`.
 - A browser checker in `web/`: one HTML file that runs `verify`, `verify-certificate` and
   `verify-retrieval` as WebAssembly, without an installation or any connection.
   `web/build.py` builds it, and CI compares it with the command line in Chrome and Firefox.
@@ -23,19 +30,10 @@
 - Library module `pack_file`, with `Pack::from_json` and `Pack::to_json`, and
   `Pack::raw_entries`.
 - A benchmark of certificates on 1,069 real texts with DotProof vectors
-  ([results](benchmarks/real-texts/README.md)) and a `benchmark` workflow that repeats it. At
-  `k` = 5 a typical certificate takes 81% to 87% of the space of the pack file.
-- Compact exact top-k certificates with authenticated pruning bounds:
-  `certify` writes a certificate and `verify-certificate` checks it with only the
-  certificate, query, `k` and a trusted root or signature, without the pack.
-- Certificates store nothing that the checker can derive and pack their integers. The
-  format is `knowledgeops-top-k-certificate/2`, and `certify` prints it on one line. The
-  QuiltMesh example's certificate takes 16,924 bytes instead of 339,873. Certificates in
-  format 1 are refused; make them again with `certify`. Packs, pack roots and signatures do
-  not change.
-- Authenticated pruning index in pack format 0.4. Its root (`index_root`) is committed
-  by the pack root; full verification recomputes it from the entries. Library modules
-  `index`, `packed` and `certificate`.
+  ([results](benchmarks/real-texts/README.md)) and a `benchmark` workflow that repeats it.
+- Compact exact top-k certificates: `certify` writes a certificate and `verify-certificate` checks it
+  with only the certificate, query, `k` and a trusted root or signature, without the pack. Library
+  modules `index`, `packed` and `certificate`.
 - Publisher signatures over the pack root, using Ed25519 and ML-DSA-65 together.
   `keygen` creates a key and `sign` writes a detached signature file.
 - Private keys encrypted under a password with Argon2id and AES-256-GCM, chosen with
@@ -66,6 +64,15 @@
 
 ### Changed
 
+- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.5`. Its index root commits to rounded
+  copies of the vectors in place of bounding boxes, so every pack root changes. Upgrade a pack in
+  format 0.4 with `convert`, then publish the new root and sign the pack again; signing keys do not
+  change. Roots and signatures for the old pack do not cover the new one.
+- **Breaking:** the certificate format is now `knowledgeops-top-k-certificate/3`. Certificates in
+  formats 1 and 2 are refused; make them again with `certify`. In the library, `ProofNode` has the
+  variants `Hit`, `Entry` and `Rounded`, and `proof` is a list.
+- **Breaking:** for topics that are far tighter than in the real texts, certificates are larger than
+  before: 1.88 MB instead of 0.78 MB for a synthetic pack of 2,000 entries in 20 topics.
 - **Breaking:** builds from before the packed layout cannot read the files that `build` and
   `convert` write; update them first. Programs that read a pack's JSON directly find the
   header under `header` and vectors as strings. Use `entries` or `Pack::from_json` instead
@@ -90,12 +97,9 @@
 - **Breaking:** in the library, `Claim` replaces `parse_claimed`, `output_hits` and
   `QueryOutput`. `verify_claimed_retrieval`, `audit_retrieval` and `recompute::finish` take a
   `Claim`, and the fields of `ClaimedHit` are all required.
-- **Breaking:** the pack format is now `knowledgeops-exact-pack/0.4`. Packs in
-  formats 0.1, 0.2 and 0.3 are refused, and every pack root changes because the root
-  now includes `index_root`. Rebuild them with `build` from the original entries and
-  the same options, or recover the entries from a pack you trust in one of these formats:
-  `jq -c '.entries[] | {id, source, text, vector}' old-pack.json > entries.jsonl`.
-  For a pack in format 0.4, use `entries`.
+- **Breaking:** packs in formats 0.1, 0.2 and 0.3 are refused. Rebuild them with `build` from the
+  original entries and the same options, or recover the entries from a pack you trust in one of these
+  formats: `jq -c '.entries[] | {id, source, text, vector}' old-pack.json > entries.jsonl`.
 - **Breaking:** `verify`, `query`, `verify-retrieval`, `audit`, `audit-retrieval`,
   `margin` and `audit-plan` require `--root`. `build` prints the pack root, and the
   new `root` command prints it for an existing pack.

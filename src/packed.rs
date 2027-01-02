@@ -1,4 +1,4 @@
-//! Compact text encoding of integer vectors and bounding boxes.
+//! Compact text encoding of integer vectors and rounded copies.
 //!
 //! An encoded list of unsigned 32-bit integers is the standard base64, with
 //! padding, of:
@@ -14,8 +14,11 @@
 //! list has one encoding, and the decoders refuse any other.
 //!
 //! A vector is encoded as `0, -1, 1, -2, 2, ...` mapped to `0, 1, 2, 3, 4, ...`.
-//! A box is its minimum as a vector and its span, `max - min`, as a list.
+//!
+//! A code of a rounded copy has no width. Its numbers, `-15, -13, ..., 15`, are
+//! mapped to `0, 1, ..., 15` and take four bits each, in the same order.
 
+use crate::index::CODE_MAX;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 
 fn pack(values: &[u32]) -> String {
@@ -89,34 +92,36 @@ pub fn unpack_vector(text: &str, dimension: usize) -> Result<Vec<i32>, String> {
         .collect())
 }
 
-/// Encode a box as its minimum and span.
-///
-/// # Panics
-///
-/// Panics if the lengths differ or a minimum exceeds its maximum.
-pub fn pack_box(min: &[i32], max: &[i32]) -> (String, String) {
-    assert_eq!(min.len(), max.len());
-    let span: Vec<u32> = min
-        .iter()
-        .zip(max)
-        .map(|(low, high)| {
-            assert!(low <= high, "box minimum exceeds its maximum");
-            high.abs_diff(*low)
-        })
-        .collect();
-    (pack_vector(min), pack(&span))
+/// The bytes of a code, which the index commits to.
+pub(crate) fn code_bytes(code: &[i8]) -> Vec<u8> {
+    let bits = |c: &i8| ((c + CODE_MAX) / 2) as u8;
+    let pairs = code.chunks(2);
+    pairs
+        .map(|pair| bits(&pair[0]) | pair.get(1).map_or(0, bits) << 4)
+        .collect()
 }
 
-/// Decode a box of `dimension` coordinates to its minimum and maximum.
-pub fn unpack_box(min: &str, span: &str, dimension: usize) -> Result<(Vec<i32>, Vec<i32>), String> {
-    let min = unpack_vector(min, dimension)?;
-    let max = min
-        .iter()
-        .zip(unpack(span, dimension)?)
-        .map(|(low, span)| low.checked_add_unsigned(span))
-        .collect::<Option<Vec<i32>>>()
-        .ok_or_else(|| "box maximum is out of range".to_string())?;
-    Ok((min, max))
+/// Encode the code of a rounded copy, odd numbers from -15 to 15.
+pub fn pack_code(code: &[i8]) -> String {
+    BASE64.encode(code_bytes(code))
+}
+
+/// Decode a code of `dimension` numbers.
+pub fn unpack_code(text: &str, dimension: usize) -> Result<Vec<i8>, String> {
+    let bytes = BASE64
+        .decode(text)
+        .map_err(|_| "code is not valid base64".to_string())?;
+    if bytes.len() != dimension.div_ceil(2) {
+        return Err(format!("code is not {dimension} numbers"));
+    }
+    if dimension % 2 == 1 && bytes.last().is_some_and(|byte| byte >> 4 != 0) {
+        return Err("code has a number too many".into());
+    }
+    let both = bytes.iter().flat_map(|byte| [byte & 15, byte >> 4]);
+    Ok(both
+        .take(dimension)
+        .map(|bits| 2 * bits as i8 - CODE_MAX)
+        .collect())
 }
 
 #[cfg(test)]
@@ -135,7 +140,7 @@ mod tests {
     }
 
     #[test]
-    fn vectors_and_boxes_round_trip_at_every_width() {
+    fn vectors_round_trip_at_every_width() {
         let mut state = 1u64;
         let mut next = || {
             state = state
@@ -146,17 +151,11 @@ mod tests {
         for shift in 0..32 {
             for length in [1, 2, 3, 7, 8, 9, 1024] {
                 let a: Vec<i32> = (0..length).map(|_| next() >> shift).collect();
-                let b: Vec<i32> = (0..length).map(|_| next() >> shift).collect();
                 assert_eq!(unpack_vector(&pack_vector(&a), length).unwrap(), a);
-                let low: Vec<i32> = a.iter().zip(&b).map(|(a, b)| *a.min(b)).collect();
-                let high: Vec<i32> = a.iter().zip(&b).map(|(a, b)| *a.max(b)).collect();
-                let (min, span) = pack_box(&low, &high);
-                assert_eq!(unpack_box(&min, &span, length).unwrap(), (low, high));
             }
         }
-        let extremes = (vec![i32::MIN, i32::MIN], vec![i32::MAX, i32::MIN]);
-        let (min, span) = pack_box(&extremes.0, &extremes.1);
-        assert_eq!(unpack_box(&min, &span, 2).unwrap(), extremes);
+        let extremes = vec![i32::MIN, i32::MAX];
+        assert_eq!(unpack_vector(&pack_vector(&extremes), 2).unwrap(), extremes);
     }
 
     #[test]
@@ -179,8 +178,31 @@ mod tests {
         assert!(unpack_vector("not base64", 3).is_err());
         assert!(unpack_vector("AgI=", 1).is_ok());
         assert!(unpack_vector("AgI", 1).is_err());
-        // A span that leaves the range of i32.
-        let one = pack(&[1]);
-        assert!(unpack_box(&pack_vector(&[i32::MAX]), &one, 1).is_err());
+    }
+
+    #[test]
+    fn a_code_has_one_form() {
+        // -15, -13, 15 and 1 become 0, 1, 15 and 8.
+        let code = [-15, -13, 15, 1];
+        assert_eq!(pack_code(&code), BASE64.encode([0x10, 0x8f]));
+        for length in 0..=4 {
+            let code = &code[..length];
+            assert_eq!(unpack_code(&pack_code(code), length).unwrap(), code);
+        }
+        let all: Vec<i8> = (-15..=15).step_by(2).collect();
+        assert_eq!(unpack_code(&pack_code(&all), 16).unwrap(), all);
+        for (bytes, dimension) in [
+            (&[0x10, 0x8f][..], 2),
+            (&[0x10, 0x8f], 5),
+            (&[0x10, 0x8f], usize::MAX),
+            (&[0x10, 0x8f], 3), // a fourth number
+            (&[], 1),
+        ] {
+            let text = BASE64.encode(bytes);
+            assert!(unpack_code(&text, dimension).is_err(), "{dimension}");
+        }
+        for text in ["EI8", "EI9=", "EI8= ", "no"] {
+            assert!(unpack_code(text, 4).is_err(), "{text}");
+        }
     }
 }

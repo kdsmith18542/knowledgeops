@@ -7,7 +7,8 @@
 //! ```
 //!
 //! `sizes.json` depends only on the inputs. `searches.jsonl` has one line for every
-//! certificate behind it, and `timings.json` depends on the machine.
+//! certificate behind it, and `timings.json` depends on the machine. `certificates/` has
+//! the certificates of the full packs at `k` = 5, for `check-certificates.py`.
 
 use knowledgeops_pack::certificate::{verify_certificate, ProofNode, TopKCertificate};
 use knowledgeops_pack::dotproof::{decode_vector_base64, entries_from_dotproof};
@@ -58,31 +59,6 @@ struct Query {
 struct VectorLine {
     id: String,
     vector: String,
-}
-
-/// What the leaves of a proof tree hold.
-#[derive(Default)]
-struct Leaves {
-    single_entries: usize,
-    pruned_subtrees: usize,
-    pruned_entries: usize,
-}
-
-impl Leaves {
-    fn count(&mut self, node: &ProofNode) {
-        match node {
-            ProofNode::Branch(left, right) => {
-                self.count(left);
-                self.count(right);
-            }
-            ProofNode::Hit(_) => {}
-            ProofNode::Entry(_) => self.single_entries += 1,
-            ProofNode::Pruned(subtree) => {
-                self.pruned_subtrees += 1;
-                self.pruned_entries += subtree.count;
-            }
-        }
-    }
 }
 
 fn model() -> ModelBinding {
@@ -137,9 +113,10 @@ fn joined(errors: Vec<String>) -> String {
 /// One certificate that was made, checked and compared with the full search.
 struct Search<'a> {
     query: &'a str,
-    bytes: usize,
-    hits: usize,
-    leaves: Leaves,
+    certificate: Vec<u8>,
+    /// Entries given with their vector, the hits included, and by their copy.
+    vectors: usize,
+    copies: usize,
     expected_found: bool,
 }
 
@@ -156,14 +133,14 @@ fn search<'a>(
     if certificate.claim != Claim::exact(pack, &query.vector, k)? {
         return Err(format!("{}: not the result of the full search", query.id));
     }
-    let mut leaves = Leaves::default();
-    leaves.count(&certificate.proof);
+    let is_copy = |node: &&ProofNode| matches!(node, ProofNode::Rounded(_));
+    let copies = certificate.proof.iter().filter(is_copy).count();
     let hits = &certificate.claim.hits;
     Ok(Search {
         query: &query.id,
-        bytes: written.len(),
-        hits: hits.len(),
-        leaves,
+        certificate: written,
+        vectors: certificate.proof.len() - copies,
+        copies,
         expected_found: hits.iter().any(|hit| hit.id == query.expected),
     })
 }
@@ -194,12 +171,14 @@ fn search_all<'a>(
     })
 }
 
-/// Make and check a certificate for every query and `k`, and add a line for each.
+/// Make and check a certificate for every query and `k`, and add a line for each. Those
+/// at `k` = 5 are written to the folder `certificates`, if there is one.
 fn measure_sizes(
     name: &str,
     pack: &Pack,
     queries: &[&Query],
     lines: &mut String,
+    certificates: Option<&Path>,
 ) -> Result<Value, Box<dyn Error>> {
     let root = TrustedRoot::new(pack.header().pack_root());
     let mut by_k = Vec::new();
@@ -208,21 +187,23 @@ fn measure_sizes(
         for search in &searches {
             let line = json!({
                 "pack": name, "entries": pack.entries.len(), "query": search.query, "k": k,
-                "certificate_bytes": search.bytes,
-                "single_entries": search.leaves.single_entries,
-                "pruned_subtrees": search.leaves.pruned_subtrees,
-                "pruned_entries": search.leaves.pruned_entries,
+                "certificate_bytes": search.certificate.len(),
+                "vectors_held": search.vectors,
+                "rounded_copies": search.copies,
                 "expected_found": search.expected_found,
             });
             lines.push_str(&format!("{line}\n"));
+            if let Some(folder) = certificates.filter(|_| k == TIMED_K) {
+                let file = format!("{name}-{}.json", search.query.replace('/', "-"));
+                fs::write(folder.join(file), &search.certificate)?;
+            }
         }
         let of =
             |value: fn(&Search) -> usize| spread(&searches.iter().map(value).collect::<Vec<_>>());
         by_k.push(json!({
             "k": k,
-            "certificate_bytes": of(|s| s.bytes),
-            "pruned_entries": of(|s| s.leaves.pruned_entries),
-            "vectors_held": of(|s| s.hits + s.leaves.single_entries + 2 * s.leaves.pruned_subtrees),
+            "certificate_bytes": of(|s| s.certificate.len()),
+            "vectors_held": of(|s| s.vectors),
             "queries_that_found_their_entry": searches.iter().filter(|s| s.expected_found).count(),
         }));
     }
@@ -314,7 +295,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("expected TEXTS QUERIES VECTORS DOTPROOF_COMMIT OUT_DIR".into());
     };
     let out = Path::new(out);
-    fs::create_dir_all(out)?;
+    let certificates = out.join("certificates");
+    fs::create_dir_all(&certificates)?;
     let (texts, query_lines, vector_lines) = (read(texts)?, read(queries)?, read(vectors)?);
 
     let mut vectors = BTreeMap::new();
@@ -355,8 +337,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             let raw: Vec<RawEntry> = subjects.iter().flat_map(of_subject).collect();
             let pack = build_pack(model(), CHUNKING.into(), raw.clone())?;
-            sizes.push(measure_sizes(name, &pack, &queries, &mut searches)?);
-            if per_subject == usize::MAX {
+            let full = per_subject == usize::MAX;
+            let folder = full.then_some(certificates.as_path());
+            sizes.push(measure_sizes(name, &pack, &queries, &mut searches, folder)?);
+            if full {
                 timings.push(measure_times(name, &raw, &pack, &queries)?);
             }
             println!("{name}: {} entries done", pack.entries.len());

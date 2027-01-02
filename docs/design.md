@@ -36,7 +36,7 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
 2. **Retrieval correctness relative to the committed pack.** Exact cosine
    ranking with integers, deterministic tie-breaking and verifiable top-k results. Returned
    passages and boundary candidates are checked against the committed vectors;
-   compact authenticated indexing/pruning certificates are a design goal.
+   compact certificates prove a result without the pack.
 3. **Recomputed audits.** Random-leaf sampling (attributed to prior work)
    plus recomputation of the returned top-k and the passages just outside it, with
    picks drawn by the verifier. See [Recomputed audits](#recomputed-audits).
@@ -46,14 +46,14 @@ Build an open protocol and Rust tooling for **exact retrieval certificates**:
 DotProof is used as the pinned exact-embedding backend; it is not rewritten
 here. Samay is a separate project and not part of this design.
 
-## Pack prototype (format 0.4)
+## Pack prototype (format 0.5)
 
 Source: root Rust crate `knowledgeops-pack`, binary `kops-pack`.
 
 Implemented:
 
 - canonical pack with model binding, per-entry text/vector/leaf SHA-256 hashes, corpus,
-  vector and entry Merkle roots and an authenticated pruning-index root;
+  vector and entry Merkle roots and an index root over rounded copies of the vectors;
 - a compact JSON [pack file](#pack-file) with packed vectors;
 - one pack root over the whole pack, supplied by the checker (see
   [Pack root](#pack-root));
@@ -79,16 +79,15 @@ Implemented:
   sizes (`src/bounds.rs`);
 - `margin` and `audit-plan` helpers for exact top-k boundary margins and
   returned/boundary/sampled audit target selection (`src/policy.rs`);
-- compact exact top-k certificates with authenticated pruning bounds
+- compact exact top-k certificates with exact bounds from committed rounded copies
   (`certify`, `verify-certificate`, `src/index.rs`, `src/packed.rs`,
   `src/certificate.rs`);
 - a page that runs the checks in a browser (see [Browser checker](#browser-checker));
-- `convert` and `entries`, which move a pack to the packed file layout and print its entries.
+- `convert`, which moves a pack to the current file layout and format, and `entries`, which prints
+  its entries.
 
 Not yet implemented:
 
-- certificates that are much smaller than the pack on real texts (see **Size** under
-  [Compact top-k certificates](#compact-top-k-certificates));
 - QuiltMesh lease integration and benchmarks against Amber, securagenai and
   ultrafine;
 - MCP packaging.
@@ -138,9 +137,16 @@ header after the header has been checked against the trusted root.
 
 **Versions.** The format string is part of the root. Format 0.1 had no pack root,
 format 0.2 had no `ranking` field and ranked by the raw dot product, and format 0.3
-had no authenticated pruning-index root. Packs in all older formats are refused and
-must be rebuilt from their entries. Merkle roots do not change between 0.2 and 0.3;
-0.4 adds `index_root` and changes the pack root.
+had no `index_root`. In format 0.4 `index_root` was the root of a tree of bounding boxes; in
+format 0.5 it is the root over [rounded copies](#rounded-copies). The other three Merkle roots
+have not changed since 0.2.
+
+**Upgrading.** Every older format is refused. `convert` upgrades a pack in format 0.4: it checks
+the model, the entries and the three other roots, and with `--root` or a signature also the old
+pack root, and then builds the index again from the stored vectors. The result is the pack that
+`build` makes from the same entries. It has a new root, so the publisher has to publish that root
+and sign it. A checker who trusts the old root can upgrade a copy and use the root that `convert`
+prints. Packs in formats 0.1 to 0.3 must be rebuilt from their entries.
 
 ## Pack file
 
@@ -378,93 +384,125 @@ show where a falsified entry is. `margin` and `audit-plan` report it for informa
 ## Compact top-k certificates
 
 Source: `src/index.rs`, `src/packed.rs` and `src/certificate.rs`. A certificate proves
-that a claimed ranking is the exact top-k for a trusted pack root and query without supplying every
-entry. It uses authenticated bounds committed by the pack root.
+that a claimed ranking is the exact top-k for a trusted pack root and query, without the pack. It
+gives most entries only by a small rounded copy of their vector. An exact upper bound on the
+entry's cosine follows from the copy, and the entry is ruled out if that bound is below the k-th
+score.
 
-**Index.** Format 0.4 adds `index_root` to the pack header and root. It is the root
-of a deterministic binary spatial tree over the entries. Leaves commit one entry's
-entry-leaf hash and vector bounds; internal nodes commit their two child hashes,
-entry count, smallest id, coordinate-wise `min`/`max` of every vector below them,
-and bounds on the squared Euclidean norm (`min_norm_squared` to
-`max_norm_squared`). Splits choose the coordinate with the largest spread and divide
-at the median, with id as the tie-break, so the tree is deterministic and groups
-similar vectors.
+### Rounded copies
 
-**Node hash.** Leaves and internal nodes use
-`hash_domain` under `knowledgeops:index-leaf:v1` and
-`knowledgeops:index-node:v1`. The node fields are length-prefixed; fields are the
-entry leaf or child hashes, count, `min_id`, both norm bounds, and the encoded
-minimum and maximum vectors.
+The copy of a vector `v` is a code `c` of the same length, in which every number is odd and
+between -15 and 15, so it takes four bits, and two integers: `N = v·v` and `R = v·c`.
 
-**Bound.** For a query `q`, a node's box gives an exact upper bound on each entry's
-dot product with `q`: for each coordinate take the maximum if `q_j >= 0`, otherwise
-the minimum, and sum. If that dot bound is positive, divide by the square root of
-`min_norm_squared`; if negative, by the square root of `max_norm_squared`. The query
-norm cancels when comparing with the k-th score. Both sides are compared by squaring
-as exact 384-bit integers. A node can be pruned only when this bound is **strictly**
-below the k-th cosine, so ties at the boundary must be shown and their ids checked.
+**Rule.** The code follows from the vector with integers only. Let `L` be the largest magnitude in
+`v`. A number `x` is at step `s = floor(256 * |x| / L)`. Range `j` gives it the code
+`2 * min(7, floor(s / j)) + 1`, with a minus sign if `x` is negative. Of the ranges 1 to 32, the one
+with the largest `R / sqrt(c·c)` is used, compared exactly, and the smallest `j` of equals.
 
-**Certificate.** One JSON object (`knowledgeops-top-k-certificate/2`) holds the pack
-header, the [claimed result](#claimed-results) (`knowledgeops-retrieval-claim/1`) and a
-proof tree. Each node of the tree is an object with one field:
+**Index.** An entry's index leaf is `hash_domain` under `knowledgeops:rounded-leaf:v1` of its entry
+leaf hash (32 bytes), `N` (unsigned 128-bit little-endian), `R` (signed 128-bit little-endian) and
+the packed code. `index_root` is the Merkle root over these leaves in pack order, built like the
+other roots. Copies are not stored in the pack file, because they follow from the vectors.
+
+**Packed code.** The numbers `-15, -13, ..., 15` are mapped to `0, 1, ..., 15`. Each takes four bits,
+the first of each pair in the low half of its byte. With an odd length the last half is zero.
+
+**Bound.** Let `q` be the query, `Q = q·q`, `P = c·q` and `C = c·c`. Split `v` and `q` into their
+parts along `c` and orthogonal to it:
+
+```text
+v·q = R*P/C + v'·q'      with |v'|² = N - R²/C and |q'|² = Q - P²/C
+```
+
+By the Cauchy-Schwarz inequality `v'·q' <= |v'| |q'|`, so
+
+```text
+C * v·q <= U = R*P + ceil(sqrt(N*C - R²)) * ceil(sqrt(Q*C - P²))
+```
+
+The entry is ruled out only if `U / (C * sqrt(N))` is **strictly** below `D / sqrt(K)`, where `D` and
+`K` are the `dot` and `entry_norm_squared` of the k-th hit. With different signs the signs decide.
+Otherwise `U² * K` is compared with `D² * C² * N` as 384-bit integers, and the result is reversed
+when both are negative. Square roots are integer square roots rounded up, which only raises the
+bound. An entry that is ruled out is therefore neither a hit nor a tie, and its id does not matter.
+
+Numbers that contradict each other (`R² > N*C`, or `N = 0`) are refused, and so are numbers that
+would leave 128 bits. For a true copy that takes more than 2^27 dimensions.
+
+**Why one copy of four bits.** In measurements on the packs of [real texts](../benchmarks/real-texts/README.md),
+four bits gave the smallest certificates on average, among all widths from one to eight. Three copies of
+2, 3 and 5 bits would take another fifth off a typical certificate. They would also need a hash for each
+copy and a choice between copies for every entry, and were left out to keep the check simple.
+
+### Certificate
+
+One JSON object (`knowledgeops-top-k-certificate/3`) holds the pack header in `header`, the
+[claimed result](#claimed-results) in `claim` and a list in `proof`. The list has one node for every
+entry of the pack, in pack order. Each node is an object with one field:
 
 | Node | Contents |
 | --- | --- |
-| `branch` | its two child nodes, and nothing else |
 | `hit` | a returned entry: `id`, `source`, `text` and `vector` |
-| `entry` | one other entry: `id`, `vector` and `corpus_leaf`, the hash of its id, source and text |
-| `pruned` | a subtree of two or more entries: the child hashes `left` and `right`, `count`, `min_id`, both norm bounds, and the box as `min` and `span` (`max - min`) |
+| `entry` | an entry that its copy does not rule out: `id`, `vector` and `corpus_leaf`, the hash of its id, source and text |
+| `rounded` | an entry that its copy rules out, as a list of four strings: the entry leaf hash, `N`, `R` and the packed code |
 
-The certificate leaves out everything that the checker can derive: the hashes, bounds and
-counts of branches, and the hashes and norms of entries.
+The certificate leaves out everything that the checker can derive, such as the copies of entries
+that are given with their vector.
 
-**Packed integers.** `vector`, `min` and `span` are base64 strings (`src/packed.rs`). The
+**Packed integers.** `vector` is a base64 string (`src/packed.rs`). The
 first byte is the width `w` of the largest integer in bits, and each integer follows in
 `w` bits, least significant bit first. Signed integers are first mapped from
 `0, -1, 1, -2, ...` to `0, 1, 2, 3, ...`. The number of integers is the model dimension in
-the authenticated header. Each vector has one encoding, and any other is refused. A number
-in a Qwen3-Embedding-0.6B vector takes fewer than four characters.
+the authenticated header. Each vector and each code has one encoding, and any other is refused. A
+number in a Qwen3-Embedding-0.6B vector takes fewer than four characters.
 
 **Verification.** The checker:
 
 1. checks the header against the trusted root, and the claim's root, query hash, `k` and
    ranking;
-2. rebuilds every index node from the leaves of the proof up, and requires the hash at the
-   top to equal `index_root`, so no part of the proof can be changed, moved, left out or
-   repeated;
-3. requires the count at the top to equal `entry_count`;
+2. requires exactly `entry_count` nodes, and the ids that are shown to be in ascending order;
+3. computes the index leaf of every node, which for a `hit` or an `entry` includes making its copy
+   from its vector, and requires their Merkle root to equal `index_root`. No part of the proof can
+   then be changed, moved, left out or repeated;
 4. checks every hit's id, source and exact score against its entry, and the order of the
    hits;
-5. computes the exact score of every other single entry, requires it to rank after the
-   k-th hit, and compares the number of equal scores with `ties_beyond_k`;
-6. requires the bound of every pruned subtree to be strictly below the k-th score.
+5. computes the exact score of every `entry`, requires it to rank after the k-th hit, and
+   compares the number of equal scores with `ties_beyond_k`;
+6. requires the bound of every `rounded` node to be strictly below the k-th score.
 
-It needs no pack file. Format 1 certificates are refused; make them again with `certify`.
+It needs no pack file. Certificates in formats 1 and 2 are refused; make them again with `certify`.
 
-**Size.** Each returned or other single entry costs one vector and each pruned subtree
-costs two. Distinct topics let whole subtrees be pruned. Bounding boxes are
-loose in many dimensions, so for loosely related texts almost nothing larger than a pair
-can be pruned, and the certificate holds about as many vectors as the pack. It is then
-smaller than the pack file only through omitted texts. The header and claim take about 1 KB,
-so the certificate for a small pack with short texts can be larger than the pack. The
-README lists [measured sizes](../README.md#compact-top-k-certificates).
+**Size.** With 1,024 numbers a `rounded` node takes about 800 bytes, and an `entry` about 3,800. On
+[1,069 real texts](../benchmarks/real-texts/README.md) the median certificate at `k` = 5 takes 0.91 MB, 19%
+of the 4.78 MB pack file, and the largest of 48 takes 29%. It holds 16 full vectors. Small packs save
+less, because a larger part of them scores close to the k-th hit: with 50 texts the median is 43% to
+53%. The README lists [more sizes](../README.md#compact-top-k-certificates).
 
-On [real texts](../benchmarks/real-texts/README.md) the median certificate at `k` = 5 takes 81% to
-87% of the space of the pack file, for one subject and for distinct topics alike. Most
-subtrees that can be pruned there are pairs, which save nothing. Bounds on single
-entries, such as a committed rounded copy of each vector with its rounding error, could save more. They
-would need a new pack format.
+Every entry takes at least a `rounded` node, so a certificate still grows with the pack. Packs whose
+topics are far tighter than in the real texts are the exception to the gain: format 0.4 could rule out
+such a topic with one box, and its certificates for the synthetic pack in the README were less than
+half as large.
 
-**Trust and limits.** `verify` recomputes the index root from the full entries and
-rejects a mismatch, so a full pack check verifies the index construction. A compact
-certificate checker has only the committed bounds from the trusted pack root: it
-checks that the proof uses those bounds correctly but cannot recompute the bounds
-without the entries. It proves retrieval correctness relative to the committed pack
-vectors, not that those vectors match the named embedding model (use
-[recomputed audits](#recomputed-audits) for that) or that the text is true. This is
-an authenticated-search/pruning construction related to authenticated nearest-neighbor
-work (V3DB, VISTA, VIDA) and `ultrafine`'s deterministic exact-search pruning; it is
-not claimed as a new generic authenticated-NN primitive.
+**Certificate or pack.** A signed pack is sent and checked once, and after that each search takes a few
+milliseconds and no data. On those texts, sending the pack once takes less data than certificates from the
+fifth or sixth question on. A certificate is the better choice for someone who checks
+a few answers, or who may not receive the other texts.
+
+**What it reveals.** A certificate does not contain the texts, sources or ids of entries that are ruled
+out. It does contain a rounded copy of each of their vectors, and such a copy says roughly what a text
+is about.
+
+**Trust and limits.** `N`, `R` and the code of a `rounded` node are as trustworthy as the pack root and
+no more. The checker sees that they are the ones the publisher committed to, and cannot see whether
+they belong to the entry's vector. A publisher who commits to a false copy can hide an entry from
+everyone who checks only certificates. `verify` computes every copy again from the vectors and refuses
+such a pack, so one check of the whole pack by anyone settles it for that root. A certificate proves
+retrieval correctness relative to the committed pack vectors, not that those vectors match the named
+embedding model (use [recomputed audits](#recomputed-audits) for that) or that the text is true.
+
+Ruling out candidates with quantized vectors and the Cauchy-Schwarz inequality is a known technique in
+nearest-neighbor search. Related work on authenticated search includes V3DB, VISTA and VIDA, and
+`ultrafine` has deterministic exact-search pruning. Nothing here is claimed as a new primitive.
 
 ## Browser checker
 

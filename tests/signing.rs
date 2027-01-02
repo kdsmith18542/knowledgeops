@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::path::Path;
 
 /// Published root of `examples/quiltmesh-pack.json`.
-const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
+const QUILTMESH_ROOT: &str = "e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da";
 /// Made with OpenSSL from the seeds in [`test_key`], not with this crate.
 const PEER_PUBLIC_KEY: &[u8] = include_bytes!("fixtures/test-only-public-key.json");
 const PEER_SIGNATURE: &[u8] = include_bytes!("fixtures/test-only-signature.json");

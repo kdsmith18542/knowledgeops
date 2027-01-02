@@ -5,79 +5,80 @@ are on real texts, with exact vectors from DotProof.
 
 ## Result
 
-**On these texts a certificate saves little.** At `k` = 5 a typical one takes 81% to 87% of the
-space of the whole pack file. It is smaller because it leaves
-out most texts. It holds nearly as many vectors as the pack.
+**A typical certificate takes about a fifth of the space of the pack file.** That holds for packs of 500
+texts or more. Sending the signed pack once still takes less data from the fifth or sixth question on.
 
 Sizes at `k` = 5, with the median certificate over the queries:
 
-| Pack | Entries | Earlier layout | Pack file | Certificate | Share of pack file, median (range) | Entries pruned | Vectors held |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Rust errors | 50 | 0.89 MB | 0.23 MB | 0.19 MB | 84% (83% to 86%) | 0 | 50 |
-| | 125 | 2.22 MB | 0.56 MB | 0.47 MB | 83% (83% to 85%) | 6 | 125 |
-| | 250 | 4.44 MB | 1.14 MB | 0.93 MB | 82% (82% to 83%) | 10 | 250 |
-| | 518 | 9.20 MB | 2.35 MB | 1.93 MB | 82% (81% to 82%) | 40 | 518 |
-| Health | 50 | 0.88 MB | 0.22 MB | 0.19 MB | 87% (86% to 88%) | 0 | 50 |
-| | 125 | 2.20 MB | 0.55 MB | 0.47 MB | 85% (85% to 86%) | 4 | 125 |
-| | 250 | 4.40 MB | 1.10 MB | 0.93 MB | 84% (83% to 85%) | 76 | 250 |
-| | 551 | 9.70 MB | 2.43 MB | 2.03 MB | 83% (79% to 84%) | 310 | 549 |
-| Both | 100 | 1.77 MB | 0.45 MB | 0.38 MB | 84% (83% to 86%) | 2 | 100 |
-| | 250 | 4.42 MB | 1.12 MB | 0.93 MB | 84% (81% to 85%) | 52 | 250 |
-| | 500 | 8.84 MB | 2.24 MB | 1.85 MB | 82% (76% to 83%) | 232 | 500 |
-| | 1,069 | 18.90 MB | 4.78 MB | 3.90 MB | 81% (67% to 83%) | 636 | 1,057 |
+| Pack | Entries | Pack file | Certificate | Share of pack file, median (range) | Full vectors held, median (range) |
+| --- | --- | --- | --- | --- | --- |
+| Rust errors | 50 | 0.23 MB | 0.12 MB | 53% (30% to 69%) | 26 (8 to 38) |
+| | 125 | 0.56 MB | 0.21 MB | 37% (24% to 61%) | 35 (10 to 81) |
+| | 250 | 1.14 MB | 0.32 MB | 28% (21% to 50%) | 39 (11 to 124) |
+| | 518 | 2.35 MB | 0.53 MB | 23% (19% to 39%) | 38 (13 to 171) |
+| Health | 50 | 0.22 MB | 0.10 MB | 43% (31% to 65%) | 17 (8 to 34) |
+| | 125 | 0.55 MB | 0.15 MB | 28% (23% to 44%) | 17 (7 to 46) |
+| | 250 | 1.10 MB | 0.24 MB | 21% (20% to 32%) | 11 (5 to 51) |
+| | 551 | 2.43 MB | 0.48 MB | 20% (19% to 22%) | 12 (7 to 29) |
+| Both | 100 | 0.45 MB | 0.14 MB | 32% (24% to 47%) | 20 (8 to 44) |
+| | 250 | 1.12 MB | 0.28 MB | 25% (20% to 40%) | 24 (7 to 82) |
+| | 500 | 2.24 MB | 0.45 MB | 20% (19% to 34%) | 16 (5 to 124) |
+| | 1,069 | 4.78 MB | 0.91 MB | 19% (18% to 29%) | 16 (7 to 173) |
 
 - **Pack file** is what `build` writes: the header, ids, sources and texts, with each vector stored
   as a certificate stores it.
-- **Earlier layout** is the indented JSON that `build` wrote before, with one number per line. It
-  holds the same pack with the same root.
-- **Vectors held** counts one for a returned or single entry and two for a pruned subtree, whose
-  box takes two vectors.
+- **Full vectors held** counts the returned entries and those that their rounded copy does not rule out. Every
+  other entry is in the certificate by its copy.
 
 Other values of `k`, for the full packs:
 
 | Pack | `k` = 1 | `k` = 5 | `k` = 10 |
 | --- | --- | --- | --- |
-| Rust errors, 518 | 80% (78% to 82%) | 82% (81% to 82%) | 82% (82% to 83%) |
-| Health, 551 | 80% (75% to 83%) | 83% (79% to 84%) | 84% (83% to 85%) |
-| Both, 1,069 | 77% (60% to 83%) | 81% (67% to 83%) | 82% (78% to 83%) |
+| Rust errors, 518 | 18% (18% to 30%) | 23% (19% to 39%) | 26% (21% to 50%) |
+| Health, 551 | 18% (18% to 19%) | 20% (19% to 22%) | 21% (20% to 26%) |
+| Both, 1,069 | 18% (18% to 24%) | 19% (18% to 29%) | 20% (19% to 34%) |
 
-Every certificate was verified, and its result equals the full exact search.
+Every certificate was verified, and its result equals the full exact search. `check-certificates.py`, which
+shares no code with the Rust crate, accepts all 96 certificates of the full packs at `k` = 5.
+
+Before rounded copies, in pack format 0.4, the median certificates of the three full packs took 82%, 83%
+and 81% of the pack file.
 
 ### Why
 
-Most pruned subtrees are pairs of entries. A pair's box takes as much space as its two
-vectors, so pruning it saves nothing. Larger boxes are loose in 1,024 dimensions: each
-coordinate takes its extreme from a different entry, and the sum over all coordinates is far
-above the score of any real entry. Having 48 health topics, or two unrelated subjects, lets more
-entries be pruned but seldom in large groups.
+A rounded copy takes about 800 bytes in a certificate and a full vector with its hash about 3,800. In the
+largest pack the copy is enough for 1,053 of 1,069 entries in the median search.
 
-A certificate grows in proportion to the pack. Growing from 50 to 551 entries moves the share by
-only 2 to 4 percentage points.
+The share is larger for small packs, where more of the entries score close to the fifth result, and for
+queries without a clear answer. The largest certificates hold up to 173 full vectors. The share levels off
+just below a fifth, because every entry takes at least its copy.
+
+### Certificate or pack
+
+A certificate grows with the pack and answers one question. The signed pack is sent once, and then answers
+every question without more data. In the largest pack five typical certificates take 4.5 MB and six take 5.4 MB,
+against 4.78 MB for the pack.
+
+A certificate is useful for someone who checks a few answers, or who may not receive the other texts. It still
+contains a rounded copy of every vector.
 
 ### Time
 
-Milliseconds at `k` = 5 on a GitHub `ubuntu-24.04` runner (Intel Xeon Platinum 8573C, one thread, Rust compiler 1.100.1),
+Milliseconds at `k` = 5 on a GitHub `ubuntu-24.04` runner (Intel Xeon 6973P-C, one thread, Rust compiler 1.100.1),
 with files already in memory. Each value is the fastest of three runs, and the median over the queries.
 
 | | Rust errors, 518 | Health, 551 | Both, 1,069 |
 | --- | --- | --- | --- |
-| Check a certificate | 16.5 | 13.7 | 26.6 |
-| Check the result with the pack file | 33.4 | 35.0 | 69.7 |
-| Check the result with the earlier layout | 41.4 | 43.8 | 86.5 |
-| Search a pack that was checked before | 1.3 | 1.4 | 2.8 |
-| Make a certificate | 43.9 | 46.4 | 93.2 |
-| Build the pack | 23.4 | 24.8 | 48.6 |
+| Check a certificate | 2.5 | 2.2 | 4.2 |
+| Check the result with the pack file | 16.7 | 17.5 | 34.4 |
+| Check the result with the earlier file layout | 22.5 | 24.1 | 47.3 |
+| Search a pack that was checked before | 1.0 | 1.0 | 2.1 |
+| Make a certificate | 16.2 | 17.1 | 33.3 |
+| Build the pack | 10.9 | 11.4 | 22.5 |
 
-Checking a certificate takes 38% to 49% as long as checking the pack file. A checker with several
-questions about one pack does better with the pack: it is checked once, and each exact search then
-takes under 3 milliseconds.
-
-### What would make certificates smaller
-
-Tighter bounds for single entries, more than for groups. In each of these packs the fifth result
-scores well above most entries, so a rounded copy of a vector, with a bound on its rounding error,
-would be enough to rule out most of them. That needs the rounded copies to be committed in the pack,
-which is a new pack format. It is not implemented.
+GitHub's runners have different processors, so these times cannot be compared with those of other runs.
+Checking a certificate takes 12% to 15% as long as checking the pack file. Checking the pack includes computing
+every rounded copy again.
 
 ## Texts
 
@@ -112,6 +113,7 @@ search quality.
 | `queries.jsonl` | The queries and the entries they were written for |
 | `sizes.json` | Every pack's root and sizes, and the smallest, median and largest certificate. It depends only on the texts and vectors |
 | `timings.json` | The times above |
+| `check-certificates.py` | Checks the certificates of the full packs with a second implementation |
 | [`examples/certificate-benchmark.rs`](../../examples/certificate-benchmark.rs) | Builds the packs and measures them |
 
 ## Running it again
@@ -119,8 +121,8 @@ search quality.
 The `benchmark` workflow embeds the texts in eight parallel jobs and measures. It takes about ten
 minutes, or 35 minutes of machine time. It runs when a pull request touches the benchmark, can be
 started by hand from the Actions page, and is not a required check. It fails if `sizes.json`
-differs. Its artifacts hold the texts, the vectors and `searches.jsonl`, which has one line for
-every certificate.
+differs or if the second implementation refuses a certificate. Its artifacts hold the texts, the vectors,
+the certificates of the full packs and `searches.jsonl`, which has one line for every certificate.
 
 **Another DotProof commit.** `DOTPROOF_COMMIT` in the workflow names the commit, and `sizes.json`
 records it as `dotproof_commit`. To try another one, enter it when starting the workflow by hand.
@@ -137,4 +139,6 @@ dotnet run -c Release --project DOTPROOF/tools/DotProof.Embed -- --model-dir MOD
   --texts target/texts/embed.jsonl --out target/vectors.jsonl
 cargo run --release --locked --example certificate-benchmark -- target/texts/texts.jsonl \
   target/texts/queries.jsonl target/vectors.jsonl "$(git -C DOTPROOF rev-parse HEAD)" target/results
+python3 -I benchmarks/real-texts/check-certificates.py target/texts/texts.jsonl target/vectors.jsonl \
+  target/results/certificates
 ```
