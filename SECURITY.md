@@ -49,14 +49,17 @@ reports at this stage include:
 - A valid signature shows that the holder of the private key signed the pack. Neither a
   signature nor a matching pack root shows that the vectors are the named model's
   output for its text; only a recomputed audit does, for the entries it picks.
-- A compact top-k certificate is checked against the pruning-index bounds committed by
-  the trusted pack root. Full `verify` recomputes the index from the entries and rejects
-  a mismatch, but a standalone compact verifier cannot recompute those bounds without
-  the entries. For entries that were not returned, a certificate shows the id and vector
-  but not the source or text, only their hash. A compact certificate shows retrieval
-  correctness relative to the committed pack, not embedding fidelity or truthfulness. In
-  the worst case it holds as many vectors as the pack. `audit-start`/`audit-finish`
-  recompute embeddings only for picked entries.
+- A compact top-k certificate rules most entries out by the rounded copies of their vectors that
+  the pack root commits to. Its checker cannot see whether those copies are true. A publisher who
+  commits to a false copy can hide an entry from certificate checkers, and `verify` on the whole
+  pack finds it. Rely on certificates only for a pack that you or someone you trust has
+  verified.
+- A certificate shows the id and full vector of some entries that were not returned, and a rounded
+  copy of the vector of every other one. Their texts and sources are not in it, but a vector says
+  roughly what its text is about. Do not treat a certificate as hiding the rest of the pack.
+- A compact certificate shows retrieval correctness relative to the committed pack, not embedding
+  fidelity or truthfulness. `audit-start`/`audit-finish` recompute embeddings only for picked
+  entries.
 - The browser checker is as trustworthy as the place it came from. Whoever serves or changes the
   file can make it accept anything, and browser extensions can read and change any page. Before
   relying on a copy from a web address, [compare it with the source](docs/development.md#checking-a-published-copy).

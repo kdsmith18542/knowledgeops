@@ -6,64 +6,49 @@
       "indented_layout_bytes": 890241,
       "pack": "rust",
       "pack_file_bytes": 229434,
-      "pack_root": "666b83daef1be88510713b7523dfe48378a58486f2152c5c3d2133778684ffe7",
+      "pack_root": "8757dd5b1f563aa7e9ae48f2c1b728b62bd7509526f662bd47a6be08ac035b74",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 189146,
-            "median": 188290,
-            "min": 182134
+            "max": 138990,
+            "median": 56374,
+            "min": 44800
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 35,
-            "median": 0,
-            "min": 0
-          },
           "queries_that_found_their_entry": 1,
           "vectors_held": {
-            "max": 50,
-            "median": 50,
-            "min": 49
+            "max": 33,
+            "median": 5,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 197423,
-            "median": 191965,
-            "min": 190945
+            "max": 157576,
+            "median": 121537,
+            "min": 68190
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 6,
-            "median": 0,
-            "min": 0
-          },
           "queries_that_found_their_entry": 1,
           "vectors_held": {
-            "max": 50,
-            "median": 50,
-            "min": 50
+            "max": 38,
+            "median": 26,
+            "min": 8
           }
         },
         {
           "certificate_bytes": {
-            "max": 200583,
-            "median": 196140,
-            "min": 194788
+            "max": 187471,
+            "median": 167260,
+            "min": 119678
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 0,
-            "median": 0,
-            "min": 0
-          },
           "queries_that_found_their_entry": 1,
           "vectors_held": {
-            "max": 50,
-            "median": 50,
-            "min": 50
+            "max": 46,
+            "median": 40,
+            "min": 24
           }
         }
       ]
@@ -73,64 +58,49 @@
       "indented_layout_bytes": 2216874,
       "pack": "rust",
       "pack_file_bytes": 564429,
-      "pack_root": "1e1b9db7f613c90a65103b86bc40ae2cb2ce7a4a035d4e0d314d1aff7aaa16b8",
+      "pack_root": "25ebe68a11d4aafb14ba715302b4b4177a6b5e2571702fa2152bb3f3fc96be70",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 466865,
-            "median": 465493,
-            "min": 444323
+            "max": 189209,
+            "median": 116449,
+            "min": 104816
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 118,
-            "median": 12,
-            "min": 6
-          },
           "queries_that_found_their_entry": 3,
           "vectors_held": {
-            "max": 125,
-            "median": 125,
-            "min": 121
+            "max": 30,
+            "median": 5,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 478041,
-            "median": 469872,
-            "min": 468485
+            "max": 342521,
+            "median": 207386,
+            "min": 134372
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 28,
-            "median": 6,
-            "min": 2
-          },
           "queries_that_found_their_entry": 3,
           "vectors_held": {
-            "max": 125,
-            "median": 125,
-            "min": 125
+            "max": 81,
+            "median": 35,
+            "min": 10
           }
         },
         {
           "certificate_bytes": {
-            "max": 482999,
-            "median": 475070,
-            "min": 472885
+            "max": 411632,
+            "median": 288402,
+            "min": 178489
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 18,
-            "median": 4,
-            "min": 0
-          },
           "queries_that_found_their_entry": 4,
           "vectors_held": {
-            "max": 125,
-            "median": 125,
-            "min": 125
+            "max": 103,
+            "median": 61,
+            "min": 23
           }
         }
       ]
@@ -140,64 +110,49 @@
       "indented_layout_bytes": 4444548,
       "pack": "rust",
       "pack_file_bytes": 1139165,
-      "pack_root": "79a3d2de9c77bb13122afc45ff2f5d2f3808391b3790280231cc6d405f27dfc9",
+      "pack_root": "db0a13acb485327f9238e483755ba966448e9f3d5ace5f039a0e7cbcbe937763",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 931220,
-            "median": 927438,
-            "min": 898767
+            "max": 382015,
+            "median": 219132,
+            "min": 204566
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 243,
-            "median": 48,
-            "min": 8
-          },
           "queries_that_found_their_entry": 8,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 246
+            "max": 62,
+            "median": 6,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 943876,
-            "median": 934113,
-            "min": 929317
+            "max": 567581,
+            "median": 317270,
+            "min": 237501
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 82,
-            "median": 10,
-            "min": 6
-          },
           "queries_that_found_their_entry": 8,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 250
+            "max": 124,
+            "median": 39,
+            "min": 11
           }
         },
         {
           "certificate_bytes": {
-            "max": 951638,
-            "median": 939746,
-            "min": 936729
+            "max": 664312,
+            "median": 439475,
+            "min": 266032
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 58,
-            "median": 6,
-            "min": 4
-          },
           "queries_that_found_their_entry": 9,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 250
+            "max": 155,
+            "median": 79,
+            "min": 19
           }
         }
       ]
@@ -207,64 +162,49 @@
       "indented_layout_bytes": 9200143,
       "pack": "rust",
       "pack_file_bytes": 2351389,
-      "pack_root": "f96e735c1edcac08a8d137f08081189ff02449c396e11d9da64f0593b993c2ff",
+      "pack_root": "62e5cf660fbd01ab4eaf87ebfaad86eda1deafb08916df3e65479acf7641f940",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 1927918,
-            "median": 1882168,
-            "min": 1826443
+            "max": 694951,
+            "median": 421746,
+            "min": 417972
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 505,
-            "median": 345,
-            "min": 18
-          },
           "queries_that_found_their_entry": 15,
           "vectors_held": {
-            "max": 518,
-            "median": 513,
-            "min": 500
+            "max": 96,
+            "median": 2,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 1934251,
-            "median": 1925814,
-            "min": 1907331
+            "max": 917752,
+            "median": 530006,
+            "min": 455178
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 202,
-            "median": 40,
-            "min": 14
-          },
           "queries_that_found_their_entry": 22,
           "vectors_held": {
-            "max": 518,
-            "median": 518,
-            "min": 514
+            "max": 171,
+            "median": 38,
+            "min": 13
           }
         },
         {
           "certificate_bytes": {
-            "max": 1945908,
-            "median": 1935280,
-            "min": 1922148
+            "max": 1169067,
+            "median": 619411,
+            "min": 494189
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 154,
-            "median": 24,
-            "min": 8
-          },
           "queries_that_found_their_entry": 23,
           "vectors_held": {
-            "max": 518,
-            "median": 518,
-            "min": 516
+            "max": 256,
+            "median": 65,
+            "min": 24
           }
         }
       ]
@@ -274,64 +214,49 @@
       "indented_layout_bytes": 880000,
       "pack": "health",
       "pack_file_bytes": 220925,
-      "pack_root": "763e6eedf4777f74aa5cf60302ef498778c44c97dd62ddfb65ac565f87e4302d",
+      "pack_root": "0ee93ea6d0bc938774b53a40a55ff884b9e47e2424de80f684727c5d096783e0",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 189853,
-            "median": 187810,
-            "min": 175711
+            "max": 133147,
+            "median": 48018,
+            "min": 44382
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 33,
-            "median": 8,
-            "min": 0
-          },
           "queries_that_found_their_entry": 1,
           "vectors_held": {
-            "max": 50,
-            "median": 50,
-            "min": 47
+            "max": 31,
+            "median": 2,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 193918,
-            "median": 192397,
-            "min": 190565
+            "max": 144431,
+            "median": 95457,
+            "min": 67988
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 2,
-            "median": 0,
-            "min": 0
-          },
           "queries_that_found_their_entry": 1,
           "vectors_held": {
-            "max": 50,
-            "median": 50,
-            "min": 50
+            "max": 34,
+            "median": 17,
+            "min": 8
           }
         },
         {
           "certificate_bytes": {
-            "max": 199671,
-            "median": 196221,
-            "min": 193749
+            "max": 185046,
+            "median": 136293,
+            "min": 108777
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 2,
-            "median": 0,
-            "min": 0
-          },
           "queries_that_found_their_entry": 1,
           "vectors_held": {
-            "max": 50,
-            "median": 50,
-            "min": 50
+            "max": 46,
+            "median": 30,
+            "min": 21
           }
         }
       ]
@@ -341,64 +266,49 @@
       "indented_layout_bytes": 2200635,
       "pack": "health",
       "pack_file_bytes": 552791,
-      "pack_root": "9603ae0379b295b39249d59fbe4590875c34bb624a3fbe89665895bf273aef93",
+      "pack_root": "987b73266e2c8fbd0fad6af9e22945385edc9176bcc0f8fddf91bbcebfb13f3f",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 468563,
-            "median": 461969,
-            "min": 438113
+            "max": 113532,
+            "median": 107752,
+            "min": 104451
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 117,
-            "median": 84,
-            "min": 14
-          },
           "queries_that_found_their_entry": 2,
           "vectors_held": {
-            "max": 125,
-            "median": 125,
-            "min": 119
+            "max": 4,
+            "median": 2,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 474979,
-            "median": 471915,
-            "min": 467934
+            "max": 241698,
+            "median": 154074,
+            "min": 124468
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 40,
-            "median": 4,
-            "min": 0
-          },
           "queries_that_found_their_entry": 5,
           "vectors_held": {
-            "max": 125,
-            "median": 125,
-            "min": 125
+            "max": 46,
+            "median": 17,
+            "min": 7
           }
         },
         {
           "certificate_bytes": {
-            "max": 479390,
-            "median": 477364,
-            "min": 474171
+            "max": 353809,
+            "median": 223807,
+            "min": 170622
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 6,
-            "median": 0,
-            "min": 0
-          },
           "queries_that_found_their_entry": 5,
           "vectors_held": {
-            "max": 125,
-            "median": 125,
-            "min": 125
+            "max": 83,
+            "median": 39,
+            "min": 21
           }
         }
       ]
@@ -408,64 +318,49 @@
       "indented_layout_bytes": 4401322,
       "pack": "health",
       "pack_file_bytes": 1103269,
-      "pack_root": "9d4e3c3401665d9e35ef2dccdc49a56e073cfad964981441dbb511d36120db10",
+      "pack_root": "a620f186b0bb0d03eebf2a2dc7bb328d34bdb84d74a28cde3b321e606d9738b8",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 930673,
-            "median": 918745,
-            "min": 852157
+            "max": 221576,
+            "median": 208327,
+            "min": 204006
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 241,
-            "median": 202,
-            "min": 62
-          },
           "queries_that_found_their_entry": 4,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 232
+            "max": 7,
+            "median": 2,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 939891,
-            "median": 931943,
-            "min": 920051
+            "max": 354421,
+            "median": 235845,
+            "min": 219251
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 196,
-            "median": 76,
-            "min": 2
-          },
           "queries_that_found_their_entry": 9,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 249
+            "max": 51,
+            "median": 11,
+            "min": 5
           }
         },
         {
           "certificate_bytes": {
-            "max": 947264,
-            "median": 942429,
-            "min": 932797
+            "max": 442327,
+            "median": 317593,
+            "min": 244929
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 114,
-            "median": 10,
-            "min": 0
-          },
           "queries_that_found_their_entry": 9,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 250
+            "max": 79,
+            "median": 36,
+            "min": 13
           }
         }
       ]
@@ -475,64 +370,49 @@
       "indented_layout_bytes": 9701051,
       "pack": "health",
       "pack_file_bytes": 2432346,
-      "pack_root": "045d7e56ac4a560928be8c9e6004db71626be646678267577acfbc6e10151ee7",
+      "pack_root": "c72cf1005d07566d921752d28d9ebb8f5afc1ca030e0f9cb6a34c775bd69edf2",
       "queries": 24,
       "results": [
         {
           "certificate_bytes": {
-            "max": 2016941,
-            "median": 1945139,
-            "min": 1817650
+            "max": 462010,
+            "median": 448125,
+            "min": 444384
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 519,
-            "median": 478,
-            "min": 380
-          },
           "queries_that_found_their_entry": 9,
           "vectors_held": {
-            "max": 548,
-            "median": 530,
-            "min": 496
+            "max": 7,
+            "median": 2,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 2051154,
-            "median": 2029330,
-            "min": 1932976
+            "max": 529579,
+            "median": 480519,
+            "min": 463822
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 465,
-            "median": 310,
-            "min": 118
-          },
           "queries_that_found_their_entry": 17,
           "vectors_held": {
-            "max": 551,
-            "median": 549,
-            "min": 526
+            "max": 29,
+            "median": 12,
+            "min": 7
           }
         },
         {
           "certificate_bytes": {
-            "max": 2065406,
-            "median": 2045948,
-            "min": 2007842
+            "max": 620260,
+            "median": 505826,
+            "min": 486027
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 382,
-            "median": 203,
-            "min": 46
-          },
           "queries_that_found_their_entry": 21,
           "vectors_held": {
-            "max": 551,
-            "median": 551,
-            "min": 543
+            "max": 59,
+            "median": 19,
+            "min": 12
           }
         }
       ]
@@ -542,64 +422,49 @@
       "indented_layout_bytes": 1769274,
       "pack": "both",
       "pack_file_bytes": 449454,
-      "pack_root": "8cf4933283c16bfaac02f29e3d0d18a32981545b3b791be4da251a1c2a042043",
+      "pack_root": "d79889fdddc984a31765cae688c8fbdbc7f01bbaa8ea0f5ee5f9c838fdedef23",
       "queries": 48,
       "results": [
         {
           "certificate_bytes": {
-            "max": 376298,
-            "median": 373733,
-            "min": 311304
+            "max": 184700,
+            "median": 90665,
+            "min": 84283
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 80,
-            "median": 28,
-            "min": 0
-          },
           "queries_that_found_their_entry": 2,
           "vectors_held": {
-            "max": 100,
-            "median": 100,
-            "min": 84
+            "max": 35,
+            "median": 3,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 384312,
-            "median": 378608,
-            "min": 371334
+            "max": 213039,
+            "median": 142173,
+            "min": 107889
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 37,
-            "median": 2,
-            "min": 0
-          },
           "queries_that_found_their_entry": 2,
           "vectors_held": {
-            "max": 100,
-            "median": 100,
-            "min": 99
+            "max": 44,
+            "median": 20,
+            "min": 8
           }
         },
         {
           "certificate_bytes": {
-            "max": 387472,
-            "median": 382935,
-            "min": 380286
+            "max": 271339,
+            "median": 199288,
+            "min": 148678
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 20,
-            "median": 2,
-            "min": 0
-          },
           "queries_that_found_their_entry": 2,
           "vectors_held": {
-            "max": 100,
-            "median": 100,
-            "min": 100
+            "max": 61,
+            "median": 38,
+            "min": 21
           }
         }
       ]
@@ -609,64 +474,49 @@
       "indented_layout_bytes": 4416540,
       "pack": "both",
       "pack_file_bytes": 1116313,
-      "pack_root": "a53c17abc3208c6338c80a94069c1ccbc5a46d7bf0bcd30ea21984d5ef8aca98",
+      "pack_root": "10c45adf6569df1700170cd529c07e07d412ae132bb01552aaa70cac54fdafee",
       "queries": 48,
       "results": [
         {
           "certificate_bytes": {
-            "max": 933963,
-            "median": 902489,
-            "min": 701056
+            "max": 288955,
+            "median": 209942,
+            "min": 204201
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 245,
-            "median": 172,
-            "min": 8
-          },
           "queries_that_found_their_entry": 5,
           "vectors_held": {
-            "max": 250,
-            "median": 245,
-            "min": 191
+            "max": 30,
+            "median": 3,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 944481,
-            "median": 933214,
-            "min": 906127
+            "max": 445187,
+            "median": 275937,
+            "min": 224218
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 175,
-            "median": 52,
-            "min": 6
-          },
           "queries_that_found_their_entry": 8,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 245
+            "max": 82,
+            "median": 24,
+            "min": 7
           }
         },
         {
           "certificate_bytes": {
-            "max": 949439,
-            "median": 939937,
-            "min": 924404
+            "max": 531162,
+            "median": 335551,
+            "min": 270372
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 136,
-            "median": 24,
-            "min": 2
-          },
           "queries_that_found_their_entry": 9,
           "vectors_held": {
-            "max": 250,
-            "median": 250,
-            "min": 248
+            "max": 111,
+            "median": 43,
+            "min": 21
           }
         }
       ]
@@ -676,64 +526,49 @@
       "indented_layout_bytes": 8844901,
       "pack": "both",
       "pack_file_bytes": 2241527,
-      "pack_root": "769bec554dabe16143ac61db1aa30b7930e5d318cfc18769f18d97abc294f0f7",
+      "pack_root": "6f233a22f3766f06988fcfe1dd330821648ab87116ad6b1905b1915009b8fd84",
       "queries": 48,
       "results": [
         {
           "certificate_bytes": {
-            "max": 1863046,
-            "median": 1800887,
-            "min": 1382073
+            "max": 581511,
+            "median": 412704,
+            "min": 403506
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 491,
-            "median": 407,
-            "min": 26
-          },
           "queries_that_found_their_entry": 12,
           "vectors_held": {
-            "max": 500,
-            "median": 491,
-            "min": 377
+            "max": 62,
+            "median": 4,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 1867795,
-            "median": 1849039,
-            "min": 1705521
+            "max": 767077,
+            "median": 451690,
+            "min": 418751
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 432,
-            "median": 232,
-            "min": 14
-          },
           "queries_that_found_their_entry": 17,
           "vectors_held": {
-            "max": 500,
-            "median": 500,
-            "min": 464
+            "max": 124,
+            "median": 16,
+            "min": 5
           }
         },
         {
           "certificate_bytes": {
-            "max": 1881448,
-            "median": 1864318,
-            "min": 1822811
+            "max": 863808,
+            "median": 535185,
+            "min": 444429
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 362,
-            "median": 110,
-            "min": 12
-          },
           "queries_that_found_their_entry": 18,
           "vectors_held": {
-            "max": 500,
-            "median": 500,
-            "min": 492
+            "max": 155,
+            "median": 42,
+            "min": 13
           }
         }
       ]
@@ -743,64 +578,49 @@
       "indented_layout_bytes": 18900226,
       "pack": "both",
       "pack_file_bytes": 4782829,
-      "pack_root": "a4a8b4f7149cb9608969a7ae9b7b93677689d5f315f5ecbc39814b68401d654f",
+      "pack_root": "414d342cc7582817b9c3340ec60baa643b16bcb677c31c7486c1762f20dd8738",
       "queries": 48,
       "results": [
         {
           "certificate_bytes": {
-            "max": 3979314,
-            "median": 3670350,
-            "min": 2888116
+            "max": 1134636,
+            "median": 861487,
+            "min": 857657
           },
           "k": 1,
-          "pruned_entries": {
-            "max": 1040,
-            "median": 964,
-            "min": 41
-          },
           "queries_that_found_their_entry": 24,
           "vectors_held": {
-            "max": 1068,
-            "median": 1000,
-            "min": 789
+            "max": 96,
+            "median": 2,
+            "min": 1
           }
         },
         {
           "certificate_bytes": {
-            "max": 3984621,
-            "median": 3897445,
-            "min": 3223736
+            "max": 1363277,
+            "median": 907036,
+            "min": 877184
           },
           "k": 5,
-          "pruned_entries": {
-            "max": 997,
-            "median": 636,
-            "min": 38
-          },
           "queries_that_found_their_entry": 39,
           "vectors_held": {
-            "max": 1069,
-            "median": 1057,
-            "min": 880
+            "max": 173,
+            "median": 16,
+            "min": 7
           }
         },
         {
           "certificate_bytes": {
-            "max": 3988945,
-            "median": 3940191,
-            "min": 3747280
+            "max": 1629360,
+            "median": 979880,
+            "min": 899389
           },
           "k": 10,
-          "pruned_entries": {
-            "max": 912,
-            "median": 518,
-            "min": 30
-          },
           "queries_that_found_their_entry": 44,
           "vectors_held": {
-            "max": 1069,
-            "median": 1065,
-            "min": 1017
+            "max": 263,
+            "median": 40,
+            "min": 12
           }
         }
       ]
