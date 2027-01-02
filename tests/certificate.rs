@@ -1,21 +1,20 @@
-//! Compact exact top-k certificates, pruning bounds and the certificate CLI.
+//! Compact exact top-k certificates, rounded copies and the certificate CLI.
 
 use knowledgeops_pack::certificate::{
-    verify_certificate, ProofEntry, ProofHit, ProofNode, PrunedSubtree, TopKCertificate,
+    verify_certificate, ProofCopy, ProofEntry, ProofHit, ProofNode, TopKCertificate,
     CERTIFICATE_FORMAT,
 };
-use knowledgeops_pack::index::{INDEX_LEAF_DOMAIN, INDEX_NODE_DOMAIN};
-use knowledgeops_pack::merkle::{hash_domain, hex, parse_hex};
+use knowledgeops_pack::merkle::{hash_domain, hex, merkle_root, parse_hex};
 use knowledgeops_pack::pack::{
-    build_pack, check_consistency, ModelBinding, Pack, RawEntry, TrustedRoot,
+    build_pack, check_consistency, verify_pack, ModelBinding, Pack, RawEntry, TrustedRoot,
 };
-use knowledgeops_pack::packed::{pack_box, pack_vector, unpack_box, unpack_vector};
+use knowledgeops_pack::packed::{pack_code, pack_vector, unpack_code, unpack_vector};
 use knowledgeops_pack::retrieval::{Claim, ClaimedHit, CosineScore, RANKING};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
+const QUILTMESH_ROOT: &str = "e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da";
 const PACK: &str = "examples/quiltmesh-pack.json";
 const QUERY: &str = "examples/quiltmesh-query.json";
 
@@ -53,49 +52,22 @@ fn root_of(pack: &Pack) -> TrustedRoot {
     TrustedRoot::new(pack.header().pack_root())
 }
 
-/// Every node of a proof, parents before children.
-fn nodes(proof: &ProofNode) -> Vec<&ProofNode> {
-    let mut out = vec![proof];
-    if let ProofNode::Branch(left, right) = proof {
-        out.extend(nodes(left));
-        out.extend(nodes(right));
-    }
-    out
-}
-
-/// The first node, children before parents, that `wanted` accepts.
-fn find_mut<'a>(
-    proof: &'a mut ProofNode,
-    wanted: &dyn Fn(&ProofNode) -> bool,
-) -> Option<&'a mut ProofNode> {
-    let any = |node: &ProofNode| nodes(node).into_iter().any(wanted);
-    let side = match proof {
-        ProofNode::Branch(left, _) if any(left) => 0,
-        ProofNode::Branch(_, right) if any(right) => 1,
-        _ => return wanted(proof).then_some(proof),
-    };
-    match proof {
-        ProofNode::Branch(left, right) => find_mut(if side == 0 { left } else { right }, wanted),
-        _ => unreachable!(),
-    }
-}
-
-fn id_of(proof: &ProofNode) -> Option<&str> {
-    match proof {
+fn id_of(node: &ProofNode) -> Option<&str> {
+    match node {
         ProofNode::Hit(hit) => Some(&hit.id),
         ProofNode::Entry(entry) => Some(&entry.id),
-        _ => None,
+        ProofNode::Rounded(_) => None,
     }
 }
 
-/// Numbers of single entries and pruned subtrees.
-fn proof_counts(proof: &ProofNode) -> (usize, usize) {
-    let nodes = nodes(proof);
-    let pruned = |node: &&&ProofNode| matches!(node, ProofNode::Pruned(_));
-    (
-        nodes.iter().filter(|node| id_of(node).is_some()).count(),
-        nodes.iter().filter(pruned).count(),
-    )
+/// Numbers of entries with a vector and of rounded copies.
+fn proof_counts(proof: &[ProofNode]) -> (usize, usize) {
+    let full = proof.iter().filter(|node| id_of(node).is_some()).count();
+    (full, proof.len() - full)
+}
+
+fn position(pack: &Pack, id: &str) -> usize {
+    pack.entries.iter().position(|e| e.id == id).unwrap()
 }
 
 fn run(args: &[&str], dir: &Path) -> Output {
@@ -172,7 +144,7 @@ fn wrong_formats_and_broken_proofs_are_refused() {
     verify_certificate(&certificate, &root, &query, 2).unwrap();
 
     let mut value = serde_json::to_value(&certificate).unwrap();
-    value["format"] = "knowledgeops-top-k-certificate/1".into();
+    value["format"] = "knowledgeops-top-k-certificate/2".into();
     let bad: TopKCertificate = serde_json::from_value(value).unwrap();
     assert!(verify_certificate(&bad, &root, &query, 2).is_err());
     assert!(
@@ -185,16 +157,38 @@ fn wrong_formats_and_broken_proofs_are_refused() {
     value["unknown"] = Value::Bool(true);
     assert!(serde_json::from_value::<TopKCertificate>(value).is_err());
 
+    let copy = |parts: &str| format!(r#"[{{"rounded":{parts}}}]"#);
+    let hash = "0".repeat(64);
     for bad in [
-        r#"{"other":{}}"#,
-        r#"{"branch":[]}"#,
-        r#"{"branch":[{"entry":{"id":"a","corpus_leaf":"","vector":""}}]}"#,
-        r#"{"entry":{"id":"a","corpus_leaf":"","vector":"","text":""}}"#,
+        r#"[{"other":{}}]"#.to_string(),
+        r#"{"hit":{}}"#.into(),
+        r#"[{"branch":[]}]"#.into(),
+        r#"[{"entry":{"id":"a","corpus_leaf":"","vector":"","text":""}}]"#.into(),
+        copy(&format!(r#"["{hash}","5","3"]"#)),
+        copy(&format!(r#"["{hash}","5","3","/w==","/w=="]"#)),
+        copy(&format!(r#"["{hash}",5,3,"/w=="]"#)),
+        copy(&format!(r#"["{hash}","05","3","/w=="]"#)),
+        copy(&format!(r#"["{hash}","+5","3","/w=="]"#)),
+        copy(&format!(r#"["{hash}","-5","3","/w=="]"#)),
+        copy(&format!(r#"["{hash}","5","-0","/w=="]"#)),
+        copy(&format!(r#"["{hash}","5","3.0","/w=="]"#)),
+        copy(&format!(r#"["{hash}","1{}","3","/w=="]"#, "0".repeat(40))),
     ] {
         let mut value = serde_json::to_value(&certificate).unwrap();
-        value["proof"] = serde_json::from_str(bad).unwrap();
+        value["proof"] = serde_json::from_str(&bad).unwrap();
         let bytes = serde_json::to_vec(&value).unwrap();
         assert!(TopKCertificate::from_json(&bytes).is_err(), "{bad}");
+    }
+    let good = copy(&format!(r#"["{hash}","5","-3","/w=="]"#));
+    let good: Vec<ProofNode> = serde_json::from_str(&good).unwrap();
+    assert!(matches!(&good[0], ProofNode::Rounded(c) if c.norm_squared == 5 && c.dot == -3));
+
+    // Certificates of earlier versions say what to do.
+    for version in ["1", "2"] {
+        let old =
+            format!(r#"{{"format":"knowledgeops-top-k-certificate/{version}","proof":{{}}}}"#);
+        let error = TopKCertificate::from_json(old.as_bytes()).unwrap_err();
+        assert!(error.contains("make it again with certify"), "{error}");
     }
 }
 
@@ -212,36 +206,31 @@ fn ties_negative_scores_large_k_and_missing_pruning_are_checked() {
     assert_eq!(certificate.claim.hits[0].id, "a");
     assert_eq!(certificate.claim.ties_beyond_k, 2);
     verify_certificate(&certificate, &root, &query, 1).unwrap();
-    let (opened, pruned) = proof_counts(&certificate.proof);
-    assert_eq!(opened, 4, "all tied entries must be checked one by one");
-    assert_eq!(pruned, 0, "a single entry is never written as a subtree");
-    assert!(certificate.claim.hits.iter().all(|hit| hit.id != "d"));
+    let (full, _) = proof_counts(&certificate.proof);
+    assert!(full >= 3, "every tied entry is shown with its vector");
 
-    // Folding a tied entry into a pruned subtree must fail the bound check.
-    let mut broken = certificate.clone();
-    let pair = find_mut(&mut broken.proof, &|node| {
-        matches!(node, ProofNode::Branch(..))
-            && nodes(node).into_iter().all(|n| id_of(n) != Some("a"))
-    })
-    .unwrap();
-    *pair = prune(pair, &tied.model);
-    broken.claim.ties_beyond_k = 0;
-    refused(&broken, &root, &query, "strictly below");
+    // A true copy of a tied entry does not rule it out.
+    for tie in [1, 2] {
+        let mut broken = certificate.clone();
+        broken.proof[tie] = rounded(&tied, tie);
+        broken.claim.ties_beyond_k = 1;
+        refused(&broken, &root, &query, "strictly below");
+    }
 
     // Claiming "b" first breaks the tie the wrong way, even with everything shown.
     let all = TopKCertificate::prove(&tied, &query, 4).unwrap();
     let mut wrong = all.clone();
-    while let Some(node) = find_mut(&mut wrong.proof, &|node| {
-        matches!(node, ProofNode::Hit(_)) && id_of(node) != Some("b")
-    }) {
-        *node = without_content(node);
+    for node in &mut wrong.proof {
+        if id_of(node) != Some("b") {
+            *node = without_content(node);
+        }
     }
     wrong.claim.k = 1;
     wrong.claim.hits = vec![all.claim.hits[1].clone()];
     wrong.claim.ties_beyond_k = 2;
     refused(&wrong, &root, &query, "entry a ranks before");
 
-    // A k larger than the pack opens every entry and returns all of them.
+    // A k larger than the pack shows every entry and returns all of them.
     for k in [2, 4, 9] {
         let certificate = TopKCertificate::prove(&tied, &query, k).unwrap();
         assert_eq!(certificate.claim.hits.len(), k.min(4));
@@ -262,7 +251,7 @@ fn ties_negative_scores_large_k_and_missing_pruning_are_checked() {
 }
 
 #[test]
-fn distant_clusters_are_pruned_but_still_verified() {
+fn distant_entries_are_ruled_out_by_their_copies() {
     let mut raw = Vec::new();
     for i in 0..64 {
         let id = format!("a{i:02}");
@@ -280,15 +269,8 @@ fn distant_clusters_are_pruned_but_still_verified() {
     let query = [1, 1, 0, 0];
     let certificate = TopKCertificate::prove(&pack, &query, 3).unwrap();
     verify_certificate(&certificate, &root, &query, 3).unwrap();
-    let (opened, pruned) = proof_counts(&certificate.proof);
-    assert!(pruned > 0, "expected at least one pruned subtree");
-    assert!(
-        (3..128).contains(&opened),
-        "opened {opened}, pruned {pruned}"
-    );
-    let full = pack.to_json().unwrap().len();
-    let compact = serde_json::to_vec(&certificate).unwrap().len();
-    assert!(compact < full, "certificate {compact} >= pack {full}");
+    let (full, rounded) = proof_counts(&certificate.proof);
+    assert!((3..=64).contains(&full), "{full} full, {rounded} rounded");
 }
 
 #[test]
@@ -428,111 +410,91 @@ fn refused(certificate: &TopKCertificate, root: &TrustedRoot, query: &[i32], rea
     assert!(errors.join("\n").contains(reason), "{reason}: {errors:?}");
 }
 
-/// The subtree that `proof` stands for, written as pruned. The fields and hashes are
-/// true, computed here without the library's index code, so a certificate that
-/// contains it matches the index root and only the ranking checks can refuse it.
-fn prune(proof: &ProofNode, model: &ModelBinding) -> ProofNode {
-    ProofNode::Pruned(seal(proof, model).1)
-}
-
-fn norm_squared(vector: &[i32]) -> u128 {
-    vector
-        .iter()
-        .map(|x| u128::from(x.unsigned_abs()).pow(2))
-        .sum()
-}
-
-fn seal(proof: &ProofNode, model: &ModelBinding) -> ([u8; 32], PrunedSubtree) {
-    let bytes = |v: &[i32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
-    let (domain, committed, subtree, min, max) = match proof {
-        ProofNode::Branch(left, right) => {
-            let (left_hash, left) = seal(left, model);
-            let (right_hash, right) = seal(right, model);
-            let (a, b) = unpack_box(&left.min, &left.span, model.dimension).unwrap();
-            let (c, d) = unpack_box(&right.min, &right.span, model.dimension).unwrap();
-            let min: Vec<i32> = a.iter().zip(&c).map(|(x, y)| *x.min(y)).collect();
-            let max: Vec<i32> = b.iter().zip(&d).map(|(x, y)| *x.max(y)).collect();
-            let (packed_min, span) = pack_box(&min, &max);
-            let subtree = PrunedSubtree {
-                left: hex(&left_hash),
-                right: hex(&right_hash),
-                count: left.count + right.count,
-                min_id: left.min_id.min(right.min_id),
-                min_norm_squared: left.min_norm_squared.min(right.min_norm_squared),
-                max_norm_squared: left.max_norm_squared.max(right.max_norm_squared),
-                min: packed_min,
-                span,
-            };
-            (
-                INDEX_NODE_DOMAIN,
-                vec![left_hash, right_hash],
-                subtree,
-                min,
-                max,
-            )
-        }
-        ProofNode::Pruned(subtree) => {
-            let (min, max) = unpack_box(&subtree.min, &subtree.span, model.dimension).unwrap();
-            let children = [&subtree.left, &subtree.right].map(|hash| parse_hex(hash).unwrap());
-            (
-                INDEX_NODE_DOMAIN,
-                children.to_vec(),
-                subtree.clone(),
-                min,
-                max,
-            )
-        }
-        ProofNode::Hit(ProofHit { id, vector, .. })
-        | ProofNode::Entry(ProofEntry { id, vector, .. }) => {
-            let corpus = match proof {
-                ProofNode::Hit(hit) => hash_domain(
-                    "knowledgeops:corpus-leaf:v1",
-                    &[id.as_bytes(), hit.source.as_bytes(), hit.text.as_bytes()],
-                ),
-                ProofNode::Entry(entry) => parse_hex(&entry.corpus_leaf).unwrap(),
-                _ => unreachable!(),
-            };
-            let vector = unpack_vector(vector, model.dimension).unwrap();
-            let vector_leaf = hash_domain(
-                "knowledgeops:vector-leaf:v1",
-                &[
-                    id.as_bytes(),
-                    &knowledgeops_pack::pack::model_digest(model),
-                    &bytes(&vector),
-                ],
-            );
-            let leaf = hash_domain("knowledgeops:entry-leaf:v1", &[&corpus, &vector_leaf]);
-            let (min, span) = pack_box(&vector, &vector);
-            let subtree = PrunedSubtree {
-                left: String::new(),
-                right: String::new(),
-                count: 1,
-                min_id: id.clone(),
-                min_norm_squared: norm_squared(&vector),
-                max_norm_squared: norm_squared(&vector),
-                min,
-                span,
-            };
-            (
-                INDEX_LEAF_DOMAIN,
-                vec![leaf],
-                subtree,
-                vector.clone(),
-                vector,
-            )
-        }
+/// The rounded copy of `vector`, computed here from the documented rule and without
+/// the library's index code.
+fn copy_of(vector: &[i32]) -> (Vec<i8>, u128, i128) {
+    let size = |x: &i32| u128::from(x.unsigned_abs());
+    let largest = vector.iter().map(size).max().unwrap();
+    let dot = |code: &[i8]| -> i128 {
+        let products = code.iter().zip(vector);
+        products.map(|(c, x)| i128::from(*c) * i128::from(*x)).sum()
     };
-    let mut parts: Vec<Vec<u8>> = committed.iter().map(|hash| hash.to_vec()).collect();
-    parts.extend([
-        (subtree.count as u64).to_le_bytes().to_vec(),
-        subtree.min_id.clone().into_bytes(),
-        subtree.min_norm_squared.to_le_bytes().to_vec(),
-        subtree.max_norm_squared.to_le_bytes().to_vec(),
-        bytes(&min),
-        bytes(&max),
-    ]);
-    let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
-    (hash_domain(domain, &parts), subtree)
+    let mut best: Option<(Vec<i8>, f64)> = None;
+    for range in 1..=32 {
+        let code: Vec<i8> = vector
+            .iter()
+            .map(|x| {
+                let code = 2 * (256 * size(x) / largest / range).min(7) as i8 + 1;
+                if *x < 0 {
+                    -code
+                } else {
+                    code
+                }
+            })
+            .collect();
+        let length: f64 = code.iter().map(|c| f64::from(*c).powi(2)).sum();
+        let cosine = dot(&code) as f64 / length.sqrt();
+        // The vectors in these tests have no two codes this close but equal.
+        if best
+            .as_ref()
+            .is_none_or(|(_, old)| cosine > old * (1.0 + 1e-12))
+        {
+            best = Some((code, cosine));
+        }
+    }
+    let code = best.unwrap().0;
+    let norm_squared = vector.iter().map(|x| size(x).pow(2)).sum();
+    let dot = dot(&code);
+    (code, norm_squared, dot)
+}
+
+/// A true rounded copy of the entry at `index`.
+fn rounded(pack: &Pack, index: usize) -> ProofNode {
+    let entry = &pack.entries[index];
+    let (code, norm_squared, dot) = copy_of(&entry.vector);
+    ProofNode::Rounded(ProofCopy {
+        entry_leaf: entry.leaf_sha256.clone(),
+        norm_squared,
+        dot,
+        code: pack_code(&code),
+    })
+}
+
+/// The index root that the nodes lead to, computed without the library's index code.
+fn index_root_of(proof: &[ProofNode], model: &ModelBinding) -> String {
+    let leaf = |entry_leaf: &[u8; 32], code: &[i8], norm_squared: u128, dot: i128| {
+        let mut bytes = vec![0u8; code.len().div_ceil(2)];
+        for (i, c) in code.iter().enumerate() {
+            bytes[i / 2] += ((*c + 15) / 2) as u8 * if i % 2 == 0 { 1 } else { 16 };
+        }
+        let (norm_squared, dot) = (norm_squared.to_le_bytes(), dot.to_le_bytes());
+        let parts = [entry_leaf.as_slice(), &norm_squared, &dot, &bytes];
+        hash_domain("knowledgeops:rounded-leaf:v1", &parts)
+    };
+    let leaves = proof.iter().map(|node| {
+        let (id, vector, corpus) = match node {
+            ProofNode::Rounded(copy) => {
+                let code = unpack_code(&copy.code, model.dimension).unwrap();
+                let entry_leaf = parse_hex(&copy.entry_leaf).unwrap();
+                return leaf(&entry_leaf, &code, copy.norm_squared, copy.dot);
+            }
+            ProofNode::Hit(hit) => {
+                let content = [&hit.id, &hit.source, &hit.text].map(|part| part.as_bytes());
+                let corpus = hash_domain("knowledgeops:corpus-leaf:v1", &content);
+                (&hit.id, &hit.vector, corpus)
+            }
+            ProofNode::Entry(e) => (&e.id, &e.vector, parse_hex(&e.corpus_leaf).unwrap()),
+        };
+        let vector = unpack_vector(vector, model.dimension).unwrap();
+        let bytes: Vec<u8> = vector.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let digest = knowledgeops_pack::pack::model_digest(model);
+        let parts = [id.as_bytes(), &digest, &bytes];
+        let vector_leaf = hash_domain("knowledgeops:vector-leaf:v1", &parts);
+        let entry_leaf = hash_domain("knowledgeops:entry-leaf:v1", &[&corpus, &vector_leaf]);
+        let (code, norm_squared, dot) = copy_of(&vector);
+        leaf(&entry_leaf, &code, norm_squared, dot)
+    });
+    hex(&merkle_root(&leaves.collect::<Vec<_>>()))
 }
 
 /// A returned entry written as an ordinary one.
@@ -580,10 +542,10 @@ fn forged_certificates_are_refused() {
     let k = 3;
     let good = TopKCertificate::prove(&pack, &query, k).unwrap();
     verify_certificate(&good, &root, &query, k).unwrap();
-    let (entries, pruned) = proof_counts(&good.proof);
-    assert!(entries > k && pruned > 0, "{entries} {pruned}");
+    let (full, copies) = proof_counts(&good.proof);
+    assert!(full > k && copies > k, "{full} {copies}");
     assert_eq!(
-        hex(&seal(&good.proof, &pack.model).0),
+        index_root_of(&good.proof, &pack.model),
         pack.roots.index_root
     );
 
@@ -593,146 +555,112 @@ fn forged_certificates_are_refused() {
         assert_ne!(forged, good, "{reason}: nothing changed");
         refused(&forged, &root, &query, reason);
     };
-    let is_pruned = |node: &ProofNode| matches!(node, ProofNode::Pruned(_));
+    let is_rounded = |node: &ProofNode| matches!(node, ProofNode::Rounded(_));
     let is_hit = |node: &ProofNode| matches!(node, ProofNode::Hit(_));
     let is_entry = |node: &ProofNode| matches!(node, ProofNode::Entry(_));
-    fn subtree(node: &mut ProofNode) -> &mut PrunedSubtree {
-        match node {
-            ProofNode::Pruned(subtree) => subtree,
-            _ => panic!("not pruned"),
-        }
+    fn find_mut<'a>(
+        proof: &'a mut [ProofNode],
+        wanted: &dyn Fn(&ProofNode) -> bool,
+    ) -> Option<&'a mut ProofNode> {
+        proof.iter_mut().find(|node| wanted(node))
     }
 
-    // A better entry left out of the claim: shown as an ordinary entry, still shown as
-    // a hit, or hidden in a true subtree.
+    // The best entry left out of the claim: still shown as a hit, shown as an ordinary
+    // entry, or given only as its true copy. All of these match the index root.
     let best = good.claim.hits[0].id.clone();
-    let next = TopKCertificate::prove(&pack, &query, k + 1).unwrap();
-    let mut worse = next.clone();
+    let best_at = position(&pack, &best);
+    let mut worse = TopKCertificate::prove(&pack, &query, k + 1).unwrap();
     worse.claim.k = k;
     worse.claim.hits.remove(0);
     refused(&worse, &root, &query, "not claimed");
-    let hidden = find_mut(&mut worse.proof, &|node| id_of(node) == Some(&best)).unwrap();
-    *hidden = without_content(hidden);
-    assert_eq!(
-        hex(&seal(&worse.proof, &pack.model).0),
-        pack.roots.index_root
-    );
+    worse.proof[best_at] = without_content(&worse.proof[best_at]);
     refused(&worse, &root, &query, "ranks before the claimed k-th hit");
-
-    // Show one half of the index in full and claim its best entry. The other half has
-    // a better one, but only its true box is shown.
-    let all = TopKCertificate::prove(&pack, &query, pack.entries.len()).unwrap();
-    let mut hiding = all.clone();
-    let ProofNode::Branch(left, right) = &mut hiding.proof else {
-        panic!("root is not a branch")
-    };
-    let best_is_left = nodes(left).into_iter().any(|n| id_of(n) == Some(&best));
-    let (hidden, shown) = if best_is_left {
-        (left, right)
-    } else {
-        (right, left)
-    };
-    **hidden = prune(hidden, &pack.model);
-    let claimed = all.claim.hits.iter().find(|hit| {
-        let id = Some(hit.id.as_str());
-        nodes(shown).into_iter().any(|node| id_of(node) == id)
-    });
-    let claimed = claimed.unwrap().clone();
-    let other_hit = |node: &ProofNode| {
-        matches!(node, ProofNode::Hit(_)) && id_of(node) != Some(claimed.id.as_str())
-    };
-    while let Some(node) = find_mut(shown, &other_hit) {
-        *node = without_content(node);
-    }
-    hiding.claim.k = 1;
-    hiding.claim.hits = vec![claimed];
+    worse.proof[best_at] = rounded(&pack, best_at);
     assert_eq!(
-        hex(&seal(&hiding.proof, &pack.model).0),
+        index_root_of(&worse.proof, &pack.model),
         pack.roots.index_root
     );
-    refused(&hiding, &root, &query, "strictly below");
+    refused(&worse, &root, &query, "strictly below");
 
-    // A changed box, norm, count, id or child hash in a pruned subtree.
-    for upper in [false, true] {
-        forge(ROOT, &|c| {
-            let node = subtree(find_mut(&mut c.proof, &is_pruned).unwrap());
-            let (mut min, mut max) = unpack_box(&node.min, &node.span, 8).unwrap();
-            if upper {
-                max[0] -= 1;
-            } else {
-                min[0] += 1;
-            }
-            (node.min, node.span) = pack_box(&min, &max);
+    // The best entry hidden behind the copy of an entry that is ruled out, with that
+    // entry's hash or its own.
+    let low = good.proof.iter().position(is_rounded).unwrap();
+    for own_hash in [false, true] {
+        let mut hiding = worse.clone();
+        hiding.proof[best_at] = hiding.proof[low].clone();
+        if own_hash {
+            as_copy(&mut hiding.proof[best_at]).entry_leaf =
+                pack.entries[best_at].leaf_sha256.clone();
+        }
+        refused(&hiding, &root, &query, ROOT);
+    }
+    // The same for its own copy with changed numbers.
+    for change in [
+        |copy: &mut ProofCopy| copy.dot = -copy.dot,
+        |copy: &mut ProofCopy| copy.norm_squared *= 100,
+        |copy: &mut ProofCopy| {
+            let code = unpack_code(&copy.code, 8).unwrap();
+            copy.code = pack_code(&code.iter().map(|c| -c).collect::<Vec<_>>());
+        },
+    ] {
+        let mut hiding = worse.clone();
+        change(as_copy(&mut hiding.proof[best_at]));
+        refused(&hiding, &root, &query, ROOT);
+    }
+
+    // Any change of a copy.
+    fn as_copy(node: &mut ProofNode) -> &mut ProofCopy {
+        match node {
+            ProofNode::Rounded(copy) => copy,
+            _ => panic!("not a rounded copy"),
+        }
+    }
+    type Change = fn(&mut ProofCopy);
+    let changes: [(&str, Change); 10] = [
+        (ROOT, |c| c.norm_squared += 1),
+        (ROOT, |c| c.norm_squared = 0),
+        (ROOT, |c| c.dot -= 1),
+        (ROOT, |c| c.dot = i128::MIN),
+        (ROOT, |c| c.entry_leaf = "0".repeat(64)),
+        (ROOT, |c| {
+            let mut code = unpack_code(&c.code, 8).unwrap();
+            code[3] = if code[3] == 15 { 13 } else { code[3] + 2 };
+            c.code = pack_code(&code);
+        }),
+        ("not lowercase hexadecimal", |c| {
+            c.entry_leaf = format!("A{}", &c.entry_leaf[1..]);
+        }),
+        ("not 64 hexadecimal digits", |c| c.entry_leaf.clear()),
+        ("not valid base64", |c| c.code.push(' ')),
+        ("not 8 numbers", |c| c.code = pack_code(&[1; 10])),
+    ];
+    for (reason, change) in changes {
+        forge(reason, &|c| {
+            change(as_copy(find_mut(&mut c.proof, &is_rounded).unwrap()));
         });
     }
-    forge(ROOT, &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).min_norm_squared += 1;
-    });
-    forge(ROOT, &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).max_norm_squared += 1;
-    });
-    forge(ROOT, &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).count += 1;
-    });
-    forge(ROOT, &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).min_id = "a".into();
-    });
-    forge(ROOT, &|c| {
-        let node = subtree(find_mut(&mut c.proof, &is_pruned).unwrap());
-        std::mem::swap(&mut node.left, &mut node.right);
-    });
-    forge("count is less than 2", &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).count = 1;
-    });
-    forge("min_id is empty", &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap())
-            .min_id
-            .clear();
-    });
-    forge("min_norm_squared is zero", &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).min_norm_squared = 0;
-    });
-    forge("exceeds max_norm_squared", &|c| {
-        subtree(find_mut(&mut c.proof, &is_pruned).unwrap()).max_norm_squared = 1;
-    });
-    forge("not lowercase hexadecimal", &|c| {
-        let node = subtree(find_mut(&mut c.proof, &is_pruned).unwrap());
-        node.left = node.left.to_uppercase();
-    });
-    forge("count overflow", &|c| {
-        let half = ProofNode::Pruned(PrunedSubtree {
-            count: usize::MAX,
-            ..subtree(&mut find_mut(&mut c.proof, &is_pruned).unwrap().clone()).clone()
-        });
-        c.proof = ProofNode::Branch(Box::new(half.clone()), Box::new(half));
-    });
 
-    // A subtree that is missing, moved, repeated or replaced.
+    // A node that is missing, moved, repeated or added.
+    const COVERS: &str = "certificate proof covers";
+    forge(COVERS, &|c| drop(c.proof.remove(low)));
+    forge(COVERS, &|c| drop(c.proof.pop()));
+    forge(COVERS, &|c| c.proof.clear());
+    forge(COVERS, &|c| c.proof.push(c.proof[low].clone()));
     forge(ROOT, &|c| {
-        let ProofNode::Branch(left, _) = c.proof.clone() else {
-            panic!("root is not a branch")
-        };
-        c.proof = *left;
+        let other = c.proof.iter().rposition(is_rounded).unwrap();
+        c.proof.swap(low, other);
     });
     forge(ROOT, &|c| {
-        let ProofNode::Branch(left, right) = &mut c.proof else {
-            panic!("root is not a branch")
-        };
-        std::mem::swap(left, right);
+        let other = c.proof.iter().rposition(is_rounded).unwrap();
+        c.proof[other] = c.proof[low].clone();
     });
-    forge("appears twice", &|c| {
-        let proof = Box::new(c.proof.clone());
-        c.proof = ProofNode::Branch(proof.clone(), proof);
+    forge("comes after", &|c| {
+        let other = c.proof.iter().rposition(is_entry).unwrap();
+        c.proof[other] = c.proof[best_at].clone();
     });
-    forge(ROOT, &|c| {
-        let pair = find_mut(&mut c.proof, &|node| {
-            matches!(node, ProofNode::Branch(..)) && nodes(node).into_iter().any(is_pruned)
-        })
-        .unwrap();
-        let ProofNode::Branch(left, right) = pair.clone() else {
-            unreachable!()
-        };
-        *pair = if is_pruned(&left) { *right } else { *left };
+    forge("comes after", &|c| {
+        let other = c.proof.iter().rposition(is_entry).unwrap();
+        c.proof.swap(best_at, other);
     });
 
     // A count that the header or the claim gets wrong.
@@ -823,21 +751,86 @@ fn forged_certificates_are_refused() {
     forge("exact ranking order", &|c| c.claim.hits.swap(0, 1));
 }
 
+/// A publisher can commit to a false copy, which hides an entry from whoever checks
+/// only a certificate. Checking the pack finds it.
+#[test]
+fn a_false_copy_is_found_by_checking_the_pack() {
+    let (mut pack, query) = clustered(8, 40);
+    let honest = TopKCertificate::prove(&pack, &query, 3).unwrap();
+    let best = position(&pack, &honest.claim.hits[0].id);
+
+    let mut forged = TopKCertificate::prove(&pack, &query, 4).unwrap();
+    forged.claim.k = 3;
+    forged.claim.hits.remove(0);
+    let mut copy = rounded(&pack, best);
+    let ProofNode::Rounded(stated) = &mut copy else {
+        unreachable!()
+    };
+    stated.dot = -stated.dot;
+    forged.proof[best] = copy;
+    pack.roots.index_root = index_root_of(&forged.proof, &pack.model);
+    let root = root_of(&pack);
+    forged.header = pack.header();
+    forged.claim.pack_root = root.to_hex();
+
+    verify_certificate(&forged, &root, &query, 3).unwrap();
+    assert_eq!(
+        verify_pack(&pack, &root).unwrap_err(),
+        ["index_root mismatch"]
+    );
+    // An honest certificate shows the entry itself, whose copy is then recomputed.
+    let mut honest = honest;
+    honest.header = pack.header();
+    honest.claim.pack_root = root.to_hex();
+    refused(&honest, &root, &query, "index root");
+}
+
+#[test]
+fn contradictory_committed_copies_are_refused() {
+    let (pack, query) = clustered(8, 40);
+    let good = TopKCertificate::prove(&pack, &query, 3).unwrap();
+    let low = |node: &ProofNode| matches!(node, ProofNode::Rounded(_));
+    let low = good.proof.iter().position(low).unwrap();
+    type Change = fn(&mut ProofCopy);
+    let changes: [(&str, Change); 4] = [
+        ("length of zero", |c| c.norm_squared = 0),
+        ("above its lengths", |c| c.norm_squared = 1),
+        ("too large", |c| c.norm_squared = u128::MAX),
+        ("too large", |c| c.dot = i128::MIN),
+    ];
+    for (reason, change) in changes {
+        let (mut pack, mut bad) = (pack.clone(), good.clone());
+        let ProofNode::Rounded(copy) = &mut bad.proof[low] else {
+            unreachable!()
+        };
+        change(copy);
+        pack.roots.index_root = index_root_of(&bad.proof, &pack.model);
+        bad.header = pack.header();
+        bad.claim.pack_root = root_of(&pack).to_hex();
+        refused(&bad, &root_of(&pack), &query, reason);
+    }
+}
+
 #[test]
 fn certificates_with_long_vectors_are_small() {
     let (pack, query) = clustered(1024, 32);
     let root = root_of(&pack);
     let pack_bytes = pack.to_json().unwrap().len();
 
-    // One group is pruned as a whole, so about half of the vectors are left.
+    // The far group is ruled out, so about half of the vectors are left.
     let certificate = TopKCertificate::prove(&pack, &query, 3).unwrap();
     verify_certificate(&certificate, &root, &query, 3).unwrap();
-    let (entries, pruned) = proof_counts(&certificate.proof);
-    assert!(pruned > 0, "{entries} entries, {pruned} pruned");
+    let (full, copies) = proof_counts(&certificate.proof);
+    assert!(copies >= 32, "{full} full, {copies} rounded");
     let bytes = serde_json::to_vec(&certificate).unwrap().len();
     assert!(bytes * 3 < pack_bytes * 2, "{bytes} of {pack_bytes}");
+    for node in &certificate.proof {
+        if matches!(node, ProofNode::Rounded(_)) {
+            assert!(serde_json::to_vec(node).unwrap().len() < 820);
+        }
+    }
 
-    // With every entry returned, nothing is pruned. Each vector appears once.
+    // With every entry returned, no copy is needed. Each vector appears once.
     let all = pack.entries.len();
     let certificate = TopKCertificate::prove(&pack, &query, all).unwrap();
     verify_certificate(&certificate, &root, &query, all).unwrap();
@@ -868,9 +861,9 @@ fn the_quiltmesh_certificate_repeats_nothing() {
         repo,
     );
     assert!(certify.status.success(), "{certify:?}");
-    // It returns three of the four entries, so it holds every vector and a claim.
+    // It returns three of the four entries and rules the fourth out.
     assert!(
-        certify.stdout.len() < pack.len() + 1000,
+        certify.stdout.len() < pack.len(),
         "{} of {}",
         certify.stdout.len(),
         pack.len()

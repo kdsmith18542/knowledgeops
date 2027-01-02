@@ -27,7 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
 FIXTURES = ROOT / "tests/fixtures"
-EXAMPLE_ROOT = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d"
+EXAMPLE_ROOT = "e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da"
+PREVIOUS_ROOT = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d"
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 COMMANDS = {"pack": "verify", "certificate": "verify-certificate", "result": "verify-retrieval"}
 OPTIONS = {"claim": "claimed", "key": "trust"}
@@ -152,15 +153,22 @@ def cases(files):
         "certificate.json", files.output("certify", "--pack", example, "--root", EXAMPLE_ROOT, "--query", query, "--k", 2)
     )
     pack = json.loads(example.read_bytes())
-    indented = json.loads((FIXTURES / "quiltmesh-pack-indented.json").read_bytes())
+    previous = FIXTURES / "quiltmesh-pack-indented.json"
+    # The same pack in the earlier file layout. Only the format and index root are new.
+    indented = {**json.loads(previous.read_bytes()), **{name: pack["header"][name] for name in ("format", "roots")}}
     signature, key = (json.loads(signed[name].read_bytes()) for name in ("signature", "key"))
     cert, claim = json.loads(certificate.read_bytes()), json.loads(claimed.read_bytes())
+    copy, hit = (next(i for i, node in enumerate(cert["proof"]) if kind in node) for kind in ("rounded", "hit"))
 
     # The pack alone.
     yield "example, root", "pack", {"pack": example, **root}, True
     yield "example, root in capitals", "pack", {"pack": example, "root": EXAMPLE_ROOT.upper()}, True
     yield "example, signature", "pack", {"pack": example, **signed}, True
-    yield "earlier file layout", "pack", {"pack": FIXTURES / "quiltmesh-pack-indented.json", **root}, True
+    yield "earlier file layout", "pack", {"pack": files.write("indented.json", indented), **root}, True
+    yield "previous pack format", "pack", {"pack": previous, **root}, False
+    yield "previous pack format, its own root", "pack", {"pack": previous, "root": PREVIOUS_ROOT}, False
+    yield "signature for the previous format", "pack", {
+        "pack": example, **signed, "signature": FIXTURES / "test-only-signature-format-0.4.json"}, False  # fmt: skip
     yield "another root", "pack", {"pack": example, "root": "0" * 64}, False
     forged, _ = files.build("rebuilt", [dict(e, text=e["text"] + "!") if i == 1 else e for i, e in enumerate(entries)])
     yield "changed and rebuilt, root", "pack", {"pack": forged, **root}, False
@@ -245,9 +253,15 @@ def cases(files):
         "hit renamed": edited(cert, "claim", "hits", 0, "id", value="qm-other"),
         "score changed": edited(cert, "claim", "hits", 0, "score", "dot", value="1"),
         "tie added": edited(cert, "claim", "ties_beyond_k", value=1),
-        "branches swapped": edited(cert, "proof", "branch", value=lambda old: old[::-1]),
-        "branch left out": edited(cert, "proof", value=lambda old: old["branch"][0]),
-        "certificate format 1": edited(cert, "format", value="knowledgeops-top-k-certificate/1"),
+        "entries swapped": edited(cert, "proof", value=lambda old: old[::-1]),
+        "entry left out": edited(cert, "proof", value=lambda old: old[:-1]),
+        "certificate format 2": edited(cert, "format", value="knowledgeops-top-k-certificate/2"),
+        "copy with another code": edited(cert, "proof", copy, "rounded", 3, value=flipped),
+        "copy with another dot product": edited(cert, "proof", copy, "rounded", 2, value="1"),
+        "copy with a longer vector": edited(cert, "proof", copy, "rounded", 1, value=lambda old: old + "0"),
+        "copy with a malformed number": edited(cert, "proof", copy, "rounded", 1, value="1e9"),
+        "copy of half a code": edited(cert, "proof", copy, "rounded", 3, value=lambda old: old[:340]),
+        "hit replaced by a copy": edited(cert, "proof", hit, value=cert["proof"][copy]),
         "a pack as certificate": pack,
     }.items():
         yield name, "certificate", {**search, "certificate": files.write(f"{name}.json", content), **root}, False

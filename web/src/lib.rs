@@ -181,28 +181,19 @@ fn check_pack(inputs: &mut Inputs) -> Result<Facts, Vec<String>> {
 
 /// `kops-pack verify-certificate`.
 fn check_certificate(inputs: &mut Inputs) -> Result<Facts, Vec<String>> {
-    fn texts<'a>(node: &'a ProofNode, found: &mut HashMap<&'a str, &'a str>) {
-        match node {
-            ProofNode::Branch(left, right) => {
-                texts(left, found);
-                texts(right, found);
-            }
-            ProofNode::Hit(hit) => {
-                found.insert(&hit.id, &hit.text);
-            }
-            ProofNode::Entry(_) | ProofNode::Pruned(_) => {}
-        }
-    }
     let trust = trust(inputs)?;
     let certificate =
         TopKCertificate::from_json(&inputs.take(CERTIFICATE)?).map_err(|e| vec![e])?;
     let (query, k) = read_search(inputs)?;
     verify_certificate(&certificate, &trust.root, &query, k)?;
-    let mut found = HashMap::new();
-    texts(&certificate.proof, &mut found);
+    let hits = certificate.proof.iter().filter_map(|node| match node {
+        ProofNode::Hit(hit) => Some((hit.id.as_str(), hit.text.as_str())),
+        ProofNode::Entry(_) | ProofNode::Rounded(_) => None,
+    });
+    let texts = hits.collect();
     let header = &certificate.header;
     let mut facts = facts(trust, header.roots.entry_count, &header.model);
-    facts.search = Some(search_facts(&certificate.claim, &found));
+    facts.search = Some(search_facts(&certificate.claim, &texts));
     Ok(facts)
 }
 
@@ -278,7 +269,7 @@ pub extern "C" fn report() -> *const u8 {
 mod tests {
     use super::*;
 
-    const EXAMPLE_ROOT: &[u8] = b"08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
+    const EXAMPLE_ROOT: &[u8] = b"e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da";
     const EXAMPLE_PACK: &[u8] = include_bytes!("../../examples/quiltmesh-pack.json");
     const EXAMPLE_QUERY: &[u8] = include_bytes!("../../examples/quiltmesh-query.json");
     const EXAMPLE_CLAIM: &[u8] = include_bytes!("../../examples/quiltmesh-claimed.json");

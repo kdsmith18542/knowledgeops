@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// Published root of `examples/quiltmesh-pack.json`.
-const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
+const QUILTMESH_ROOT: &str = "e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da";
 const PACK: &str = "examples/quiltmesh-pack.json";
 const QUERY: &str = "examples/quiltmesh-query.json";
 const CLAIMED: &str = "examples/quiltmesh-claimed.json";

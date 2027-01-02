@@ -161,7 +161,12 @@ jobs:
             '{processor: $processor, compiler: $compiler, milliseconds: .}' target/results/timings.json > target/timings.json
           mv target/timings.json target/results/
           cat target/results/timings.json target/results/sizes.json
+      - name: Check the certificates with a second implementation
+        run: |
+          python3 -I benchmarks/real-texts/check-certificates.py target/texts/texts.jsonl target/vectors.jsonl \
+            target/results/certificates
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: results
           path: |

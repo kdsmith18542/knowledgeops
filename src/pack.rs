@@ -1,3 +1,4 @@
+use crate::index::index_root_over;
 use crate::merkle::{hash_domain, hex, merkle_proof, merkle_root, parse_hex, verify_merkle_proof};
 use crate::retrieval::RANKING;
 use serde::{Deserialize, Serialize};
@@ -5,7 +6,9 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-pub const FORMAT: &str = "knowledgeops-exact-pack/0.4";
+pub const FORMAT: &str = "knowledgeops-exact-pack/0.5";
+/// The format that [`upgrade_pack`] accepts. It differs in the index alone.
+pub const PREVIOUS_FORMAT: &str = "knowledgeops-exact-pack/0.4";
 pub const VECTOR_ENCODING: &str = "int32-q16.16";
 /// What a model hash holds when the pack's maker does not state it.
 pub const UNSPECIFIED: &str = "unspecified";
@@ -48,7 +51,7 @@ pub struct Roots {
     pub corpus_root: String,
     pub vector_root: String,
     pub leaf_root: String,
-    /// Root of the authenticated pruning index for compact top-k certificates.
+    /// Root over the rounded vector copies that certificates use; see [`crate::index`].
     pub index_root: String,
     pub entry_count: usize,
 }
@@ -229,33 +232,24 @@ pub(crate) fn entry_leaf(corpus: [u8; 32], vector: [u8; 32]) -> [u8; 32] {
     hash_domain(ENTRY_LEAF_DOMAIN, &[&corpus, &vector])
 }
 
-/// The entry leaf hash committed by the corpus/vector/entry trees and the
-/// pruning index.
+/// The entry leaf hash under the leaf root, which the index also commits to.
 pub(crate) fn entry_leaf_hash(entry: &Entry, model: &ModelBinding) -> [u8; 32] {
     let corpus = corpus_leaf(&entry.id, &entry.source, &entry.text);
     let vector = vector_leaf(&entry.id, model, &entry.vector);
     entry_leaf(corpus, vector)
 }
 
-fn compute_roots(entries: &[Entry], model: &ModelBinding) -> Roots {
-    let corpus: Vec<[u8; 32]> = entries
-        .iter()
-        .map(|e| corpus_leaf(&e.id, &e.source, &e.text))
-        .collect();
-    let vectors: Vec<[u8; 32]> = entries
-        .iter()
-        .map(|e| vector_leaf(&e.id, model, &e.vector))
-        .collect();
-    let leaves: Vec<[u8; 32]> = corpus
-        .iter()
-        .zip(vectors.iter())
-        .map(|(c, v)| entry_leaf(*c, *v))
-        .collect();
+fn compute_roots(entries: &[Entry], hashes: &[EntryHashes]) -> Roots {
+    let root = |of: fn(&EntryHashes) -> [u8; 32]| {
+        let leaves: Vec<[u8; 32]> = hashes.iter().map(of).collect();
+        hex(&merkle_root(&leaves))
+    };
+    let leaves = hashes.iter().map(|hashes| hashes.leaf);
     Roots {
-        corpus_root: hex(&merkle_root(&corpus)),
-        vector_root: hex(&merkle_root(&vectors)),
-        leaf_root: hex(&merkle_root(&leaves)),
-        index_root: hex(&crate::index::index_root(entries, model)),
+        corpus_root: root(|hashes| hashes.corpus),
+        vector_root: root(|hashes| hashes.vector),
+        leaf_root: root(|hashes| hashes.leaf),
+        index_root: hex(&index_root_over(entries.iter().zip(leaves))),
         entry_count: entries.len(),
     }
 }
@@ -296,7 +290,8 @@ pub fn build_pack(
     for (_, raw) in by_id {
         entries.push(seal_entry(raw, &model));
     }
-    let roots = compute_roots(&entries, &model);
+    let hashes: Vec<_> = entries.iter().map(|e| hash_entry(e, &model)).collect();
+    let roots = compute_roots(&entries, &hashes);
     Ok(Pack {
         format: FORMAT.to_string(),
         model,
@@ -408,7 +403,12 @@ pub(crate) fn check_entry(
 }
 
 fn unsupported_format(format: &str) -> String {
-    format!("unsupported format: {format} (expected {FORMAT}; rebuild the pack from its entries)")
+    let remedy = if format == PREVIOUS_FORMAT {
+        "upgrade the pack with convert, which gives it a new root"
+    } else {
+        "rebuild the pack from its entries"
+    };
+    format!("unsupported format: {format} (expected {FORMAT}; {remedy})")
 }
 
 fn unsupported_ranking(ranking: &str) -> String {
@@ -489,8 +489,23 @@ pub fn verify_pack(pack: &Pack, trusted: &TrustedRoot) -> Result<(), Vec<String>
 /// because anyone can change a pack and recompute its hashes. Use
 /// [`verify_pack`] to check a pack received from someone else.
 pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
+    let (mut errors, roots) = check_contents(pack, FORMAT);
+    // Another format has another index.
+    if pack.format == FORMAT && pack.roots.index_root != roots.index_root {
+        errors.push("index_root mismatch".into());
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Everything that [`check_consistency`] checks except the index root, for a pack
+/// in `format`, and the roots that follow from the entries.
+fn check_contents(pack: &Pack, format: &str) -> (Vec<String>, Roots) {
     let mut errors = Vec::new();
-    if pack.format != FORMAT {
+    if pack.format != format {
         errors.push(unsupported_format(&pack.format));
     } else if pack.ranking != RANKING {
         errors.push(unsupported_ranking(&pack.ranking));
@@ -506,18 +521,14 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
         errors.push(NO_ENTRIES.into());
     }
     let mut seen = HashSet::new();
-    let mut corpus_leaves = Vec::with_capacity(pack.entries.len());
-    let mut vector_leaves = Vec::with_capacity(pack.entries.len());
-    let mut entry_leaves = Vec::with_capacity(pack.entries.len());
+    let mut hashes = Vec::with_capacity(pack.entries.len());
     for entry in &pack.entries {
-        if !seen.insert(entry.id.clone()) {
+        if !seen.insert(entry.id.as_str()) {
             errors.push(format!("duplicate entry id: {}", entry.id));
         }
-        let hashes = hash_entry(entry, &pack.model);
-        errors.extend(check_entry(entry, &pack.model, &hashes));
-        corpus_leaves.push(hashes.corpus);
-        vector_leaves.push(hashes.vector);
-        entry_leaves.push(hashes.leaf);
+        let entry_hashes = hash_entry(entry, &pack.model);
+        errors.extend(check_entry(entry, &pack.model, &entry_hashes));
+        hashes.push(entry_hashes);
     }
     for pair in pack.entries.windows(2) {
         if pair[0].id > pair[1].id {
@@ -527,42 +538,46 @@ pub fn check_consistency(pack: &Pack) -> Result<(), Vec<String>> {
             ));
         }
     }
-    // The index is defined only over vectors of one length.
-    if pack
-        .entries
-        .iter()
-        .any(|entry| entry.vector.len() != pack.model.dimension)
-    {
-        return Err(errors);
-    }
-    let expected = compute_roots(&pack.entries, &pack.model);
-    if pack.roots.entry_count != pack.entries.len() {
+    let roots = compute_roots(&pack.entries, &hashes);
+    if pack.roots.entry_count != roots.entry_count {
         errors.push(format!(
             "root entry_count {} != entries {}",
-            pack.roots.entry_count,
-            pack.entries.len()
+            pack.roots.entry_count, roots.entry_count
         ));
     }
-    if pack.roots.corpus_root != hex(&merkle_root(&corpus_leaves)) {
-        errors.push("corpus_root mismatch".into());
+    for (name, stated, computed) in [
+        ("corpus_root", &pack.roots.corpus_root, &roots.corpus_root),
+        ("vector_root", &pack.roots.vector_root, &roots.vector_root),
+        ("leaf_root", &pack.roots.leaf_root, &roots.leaf_root),
+    ] {
+        if stated != computed {
+            errors.push(format!("{name} mismatch"));
+        }
     }
-    if pack.roots.vector_root != hex(&merkle_root(&vector_leaves)) {
-        errors.push("vector_root mismatch".into());
+    (errors, roots)
+}
+
+/// Make a pack in the current format from one in [`PREVIOUS_FORMAT`], with the
+/// same model, chunking and entries.
+///
+/// The new pack has another root, so a root or signature for the old one does not
+/// cover it. With `trusted`, the old pack must be the one that it commits to, and
+/// then the new root is as trustworthy as the old one. The old index is dropped
+/// without being recomputed; the other roots cover all entries.
+pub fn upgrade_pack(pack: &Pack, trusted: Option<&TrustedRoot>) -> Result<Pack, Vec<String>> {
+    let (mut errors, _) = check_contents(pack, PREVIOUS_FORMAT);
+    if let Some(Err(error)) = trusted.map(|root| check_header_root(&pack.header(), root)) {
+        errors.push(error);
     }
-    if pack.roots.leaf_root != hex(&merkle_root(&entry_leaves)) {
-        errors.push("leaf_root mismatch".into());
+    if !errors.is_empty() {
+        return Err(errors);
     }
-    if pack.roots.index_root != expected.index_root {
-        errors.push("index_root mismatch".into());
-    }
-    if errors.is_empty() && pack.roots != expected {
-        errors.push("roots do not match recomputed roots".into());
-    }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
+    build_pack(
+        pack.model.clone(),
+        pack.chunking.clone(),
+        pack.raw_entries(),
+    )
+    .map_err(|error| vec![error])
 }
 
 pub fn leaf_proof(pack: &Pack, id: &str) -> Result<LeafProof, String> {

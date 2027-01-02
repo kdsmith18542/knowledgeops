@@ -67,7 +67,7 @@ cargo run --quiet -- bounds --entries 1000 --corrupted 10 --samples 50 --confide
 The QuiltMesh example is checked against its published pack root:
 
 ```sh
-ROOT=08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d
+ROOT=e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da
 cargo run --quiet -- verify-retrieval --pack examples/quiltmesh-pack.json --root "$ROOT" \
   --query examples/quiltmesh-query.json --k 3 --claimed examples/quiltmesh-claimed.json
 cargo run --quiet -- margin --pack examples/quiltmesh-pack.json --root "$ROOT" \

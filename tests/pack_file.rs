@@ -3,20 +3,21 @@
 
 use knowledgeops_pack::merkle::hex;
 use knowledgeops_pack::pack::{
-    build_pack, check_consistency, load_pack, read_entries, save_pack, verify_pack, ModelBinding,
-    Pack, RawEntry, TrustedRoot,
+    build_pack, check_consistency, load_pack, read_entries, save_pack, upgrade_pack, verify_pack,
+    ModelBinding, Pack, RawEntry, TrustedRoot, FORMAT, PREVIOUS_FORMAT,
 };
 use knowledgeops_pack::pack_file::PACK_FILE_FORMAT;
 use knowledgeops_pack::packed::pack_vector;
-use knowledgeops_pack::signing::{PackSignature, PublicKey};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-const QUILTMESH_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
+const QUILTMESH_ROOT: &str = "e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da";
+/// Root of the same pack in format 0.4.
+const PREVIOUS_ROOT: &str = "08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d";
 const PACKED: &str = "examples/quiltmesh-pack.json";
-/// The same pack as an earlier version wrote it.
-const INDENTED: &str = "tests/fixtures/quiltmesh-pack-indented.json";
+/// The same pack as an earlier version wrote it, in format 0.4.
+const PREVIOUS: &str = "tests/fixtures/quiltmesh-pack-indented.json";
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_kops-pack"))
@@ -82,14 +83,16 @@ fn check(bytes: &[u8], root: &TrustedRoot) -> Result<Pack, String> {
 #[test]
 fn both_layouts_hold_the_same_pack() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let (packed, indented) = (repo.join(PACKED), repo.join(INDENTED));
+    let packed = repo.join(PACKED);
     let pack = load_pack(&packed).unwrap();
-    assert_eq!(pack, load_pack(&indented).unwrap());
     assert_eq!(hex(&pack.header().pack_root()), QUILTMESH_ROOT);
     verify_pack(&pack, &TrustedRoot::parse(QUILTMESH_ROOT).unwrap()).unwrap();
     assert_eq!(pack.to_json().unwrap(), std::fs::read(&packed).unwrap());
-    let size = |path| std::fs::metadata(path).unwrap().len();
-    assert!(size(&packed) * 4 < size(&indented));
+    // The earlier pack differs in its format and index root alone.
+    let mut previous = load_pack(&repo.join(PREVIOUS)).unwrap();
+    previous.format = FORMAT.into();
+    previous.roots.index_root = pack.roots.index_root.clone();
+    assert_eq!(previous, pack);
 
     for bits in 1..=32 {
         let pack = generated(5, 9, bits);
@@ -97,19 +100,6 @@ fn both_layouts_hold_the_same_pack() {
         assert_eq!(read, pack, "{bits} bits");
         let indented = serde_json::to_vec_pretty(&pack).unwrap();
         assert_eq!(check(&indented, &root_of(&pack)).unwrap(), pack);
-    }
-}
-
-#[test]
-fn an_earlier_signature_covers_both_layouts() {
-    let key = PublicKey::from_json(include_bytes!("fixtures/test-only-public-key.json")).unwrap();
-    let signature = include_bytes!("fixtures/test-only-signature.json");
-    let trusted = PackSignature::from_json(signature)
-        .and_then(|signature| signature.verify(&key))
-        .unwrap();
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for path in [PACKED, INDENTED] {
-        verify_pack(&load_pack(&repo.join(path)).unwrap(), &trusted).unwrap();
     }
 }
 
@@ -306,24 +296,29 @@ fn a_pack_that_the_file_cannot_show_is_not_saved() {
     }
 }
 
+const OWN_ROOT: &str = "does not show who made it";
+const NEW_ROOT: &str = "its old root and signatures do not cover it";
+
+/// The options that name a signature file with the test key.
+fn signed(signature: &'static str) -> [&'static str; 4] {
+    let key = "tests/fixtures/test-only-public-key.json";
+    ["--signature", signature, "--trust", key]
+}
+
 #[test]
-fn convert_keeps_the_pack_and_refuses_damage() {
+fn convert_upgrades_the_previous_format() {
     let dir = fresh_dir("convert");
     let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
     let out = path("pack.json");
-    let convert = ["convert", "--pack", INDENTED, "--out", &out];
-    let signed = [
-        "--signature",
-        "tests/fixtures/test-only-signature.json",
-        "--trust",
-        "tests/fixtures/test-only-public-key.json",
-    ];
-    for trust in [&[][..], &["--root", QUILTMESH_ROOT], &signed] {
+    let convert = ["convert", "--pack", PREVIOUS, "--out", &out];
+    let signature = signed("tests/fixtures/test-only-signature-format-0.4.json");
+    for trust in [&[][..], &["--root", PREVIOUS_ROOT], &signature] {
         let output = run(&[&convert[..], trust].concat());
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains(QUILTMESH_ROOT));
-        let noted = String::from_utf8_lossy(&output.stderr).contains("does not show who made it");
-        assert_eq!(noted, trust.is_empty());
+        let notes = String::from_utf8_lossy(&output.stderr);
+        assert!(notes.contains(NEW_ROOT));
+        assert_eq!(notes.contains(OWN_ROOT), trust.is_empty());
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
         let written = std::fs::read(&out).unwrap();
         assert_eq!(written, std::fs::read(repo.join(PACKED)).unwrap());
@@ -334,39 +329,110 @@ fn convert_keeps_the_pack_and_refuses_damage() {
         std::fs::remove_file(&out).unwrap();
     }
 
+    // The old pack is checked against the old root, which the new one is not.
     let other = "0".repeat(64);
-    let output = run(&[&convert[..], &["--root", &other]].concat());
-    assert_eq!(output.status.code(), Some(1));
+    let new_signature = signed("tests/fixtures/test-only-signature.json");
+    for trust in [
+        &["--root", &other][..],
+        &["--root", QUILTMESH_ROOT],
+        &new_signature,
+    ] {
+        let output = run(&[&convert[..], trust].concat());
+        assert_eq!(output.status.code(), Some(1));
+        assert!(!Path::new(&out).exists());
+    }
+    let damaged = path("damaged.json");
+    let file: Value =
+        serde_json::from_slice(include_bytes!("fixtures/quiltmesh-pack-indented.json")).unwrap();
     for field in ["text", "text_sha256", "vector_sha256", "leaf_sha256"] {
-        let mut file: Value =
-            serde_json::from_slice(include_bytes!("fixtures/quiltmesh-pack-indented.json"))
-                .unwrap();
+        let mut file = file.clone();
         file["entries"][0][field] = json!(other);
-        let damaged = path("damaged.json");
         std::fs::write(&damaged, file.to_string()).unwrap();
         let output = run(&["convert", "--pack", &damaged, "--out", &out]);
         assert_eq!(output.status.code(), Some(1), "{field}");
         assert!(!Path::new(&out).exists(), "{field}");
     }
+    for root in ["corpus_root", "vector_root", "leaf_root"] {
+        let mut file = file.clone();
+        file["roots"][root] = json!(other);
+        let pack = Pack::from_json(file.to_string().as_bytes()).unwrap();
+        let errors = upgrade_pack(&pack, None).unwrap_err();
+        assert_eq!(errors, [format!("{root} mismatch")]);
+    }
+    // The old index is not recomputed, but the old root covers it.
+    let mut file = file.clone();
+    file["roots"]["index_root"] = json!(other);
+    let pack = Pack::from_json(file.to_string().as_bytes()).unwrap();
+    let old_root = TrustedRoot::parse(PREVIOUS_ROOT).unwrap();
+    assert!(upgrade_pack(&pack, Some(&old_root)).is_err());
+}
+
+#[test]
+fn the_previous_format_is_refused_with_advice() {
+    for args in [
+        &["verify", "--pack", PREVIOUS, "--root", PREVIOUS_ROOT][..],
+        &["verify", "--pack", PREVIOUS, "--root", QUILTMESH_ROOT],
+        &["entries", "--pack", PREVIOUS, "--root", PREVIOUS_ROOT],
+        &["root", "--pack", PREVIOUS],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(1));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("upgrade the pack with convert"), "{error}");
+        assert!(!error.contains("index_root"), "{error}");
+    }
+    // Only that format can be upgraded.
+    for format in [FORMAT, "knowledgeops-exact-pack/0.3", "other"] {
+        let mut pack = generated(2, 3, 7);
+        pack.format = format.into();
+        assert!(upgrade_pack(&pack, None).is_err(), "{format}");
+    }
+    let mut pack = generated(2, 3, 7);
+    pack.format = PREVIOUS_FORMAT.into();
+    assert_eq!(upgrade_pack(&pack, None).unwrap(), generated(2, 3, 7));
+}
+
+#[test]
+fn convert_keeps_a_current_pack_and_its_root() {
+    let dir = fresh_dir("convert-current");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let (indented, out) = (path("indented.json"), path("pack.json"));
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pack = load_pack(&repo.join(PACKED)).unwrap();
+    std::fs::write(&indented, serde_json::to_vec_pretty(&pack).unwrap()).unwrap();
+    let signature = signed("tests/fixtures/test-only-signature.json");
+    for trust in [&[][..], &["--root", QUILTMESH_ROOT], &signature] {
+        let convert = ["convert", "--pack", &indented, "--out", &out];
+        let output = run(&[&convert[..], trust].concat());
+        assert!(output.status.success(), "{output:?}");
+        let notes = String::from_utf8_lossy(&output.stderr);
+        assert!(!notes.contains(NEW_ROOT));
+        assert_eq!(notes.contains(OWN_ROOT), trust.is_empty());
+        let written = std::fs::read(&out).unwrap();
+        assert_eq!(written, std::fs::read(repo.join(PACKED)).unwrap());
+        std::fs::remove_file(&out).unwrap();
+    }
+    let convert = ["convert", "--pack", &indented, "--out", &out];
+    let output = run(&[&convert[..], &["--root", PREVIOUS_ROOT]].concat());
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!Path::new(&out).exists());
 }
 
 #[test]
 fn entries_can_be_built_into_the_same_pack() {
     let dir = fresh_dir("entries");
     let entries = dir.join("entries.jsonl");
-    for pack in [PACKED, INDENTED] {
-        let output = run(&["entries", "--pack", pack, "--root", QUILTMESH_ROOT]);
-        assert!(output.status.success(), "{output:?}");
-        std::fs::write(&entries, &output.stdout).unwrap();
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let pack = load_pack(&repo.join(pack)).unwrap();
-        let rebuilt = build_pack(
-            pack.model.clone(),
-            pack.chunking.clone(),
-            read_entries(&entries).unwrap(),
-        );
-        assert_eq!(rebuilt.unwrap(), pack);
-    }
+    let output = run(&["entries", "--pack", PACKED, "--root", QUILTMESH_ROOT]);
+    assert!(output.status.success(), "{output:?}");
+    std::fs::write(&entries, &output.stdout).unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pack = load_pack(&repo.join(PACKED)).unwrap();
+    let rebuilt = build_pack(
+        pack.model.clone(),
+        pack.chunking.clone(),
+        read_entries(&entries).unwrap(),
+    );
+    assert_eq!(rebuilt.unwrap(), pack);
     let output = run(&["entries", "--pack", PACKED, "--root", &"0".repeat(64)]);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());

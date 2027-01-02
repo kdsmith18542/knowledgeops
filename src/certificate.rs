@@ -1,40 +1,37 @@
 //! Compact exact top-k certificates.
 //!
-//! A certificate contains a pack header, the claimed ranking and a proof tree
-//! over the pack's pruning index. The tree ends in the returned entries, in
-//! single entries that rank after them, and in pruned subtrees whose
-//! authenticated cosine bound is below the k-th score. Nothing that the verifier
-//! can derive is stored: it recomputes every branch from its children and
-//! compares one hash with the trusted index root. It can be checked with only
-//! the certificate, the trusted pack root and the query.
+//! A certificate contains a pack header, the claimed ranking and one proof node for
+//! every entry of the pack, in pack order: a returned entry, an entry that ranks
+//! after them, or the rounded copy of an entry whose exact upper bound is below the
+//! k-th score. Nothing that the verifier can derive is stored: it recomputes the
+//! index root from the nodes and compares it with the trusted one. It can be
+//! checked with only the certificate, the trusted pack root and the query.
 
-use crate::index::{build_index_tree, node_upper_bound_cmp, BuiltNode, IndexNode};
-use crate::merkle::{hex, parse_hex};
+use crate::index::RoundedCopy;
+use crate::merkle::{hex, merkle_root, parse_hex};
 use crate::pack::{
-    check_certificate_header, corpus_leaf, entry_leaf, vector_leaf, vector_sha256, Entry, Pack,
-    PackHeader, TrustedRoot, EMPTY_ID,
+    check_certificate_header, corpus_leaf, entry_leaf, entry_leaf_hash, vector_leaf, vector_sha256,
+    Pack, PackHeader, TrustedRoot, EMPTY_ID,
 };
-use crate::packed::{pack_box, pack_vector, unpack_box, unpack_vector};
-use crate::retrieval::{decimal, Claim, ClaimedHit, CosineScore, CLAIM_FORMAT, RANKING};
+use crate::packed::{pack_code, pack_vector, unpack_code, unpack_vector};
+use crate::retrieval::{Claim, ClaimedHit, CosineScore, CLAIM_FORMAT, RANKING};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
-pub const CERTIFICATE_FORMAT: &str = "knowledgeops-top-k-certificate/2";
+pub const CERTIFICATE_FORMAT: &str = "knowledgeops-top-k-certificate/3";
 
-/// One node in the certificate proof tree. Vectors and boxes are strings in the
+/// What a certificate shows of one entry. Vectors and codes are strings in the
 /// encoding of [`crate::packed`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ProofNode {
-    /// An index branch, given only by its two children.
-    Branch(Box<ProofNode>, Box<ProofNode>),
     /// A returned entry with its content.
     Hit(ProofHit),
     /// An entry that ranks after the returned ones, without its source and text.
     Entry(ProofEntry),
-    /// A subtree in which every entry ranks after the returned ones.
-    Pruned(PrunedSubtree),
+    /// The rounded copy of an entry that ranks after the returned ones.
+    Rounded(ProofCopy),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -55,21 +52,43 @@ pub struct ProofEntry {
     pub vector: String,
 }
 
-/// The committed fields of an index branch whose children are left out.
+/// A rounded copy (see [`crate::index`]) and the hash of the entry it stands for.
+/// In JSON it is an array of four strings, in the order of these fields.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct PrunedSubtree {
-    pub left: String,
-    pub right: String,
-    pub count: usize,
-    pub min_id: String,
-    #[serde(with = "decimal")]
-    pub min_norm_squared: u128,
-    #[serde(with = "decimal")]
-    pub max_norm_squared: u128,
-    pub min: String,
-    /// `max - min` in every coordinate.
-    pub span: String,
+#[serde(try_from = "[String; 4]", into = "[String; 4]")]
+pub struct ProofCopy {
+    /// The entry leaf hash, which commits to the id, source, text and vector.
+    pub entry_leaf: String,
+    pub norm_squared: u128,
+    /// The dot product of the vector and the code.
+    pub dot: i128,
+    pub code: String,
+}
+
+impl From<ProofCopy> for [String; 4] {
+    fn from(copy: ProofCopy) -> Self {
+        let (norm_squared, dot) = (copy.norm_squared.to_string(), copy.dot.to_string());
+        [copy.entry_leaf, norm_squared, dot, copy.code]
+    }
+}
+
+impl TryFrom<[String; 4]> for ProofCopy {
+    type Error = String;
+
+    fn try_from([entry_leaf, norm_squared, dot, code]: [String; 4]) -> Result<Self, String> {
+        fn number<T: std::str::FromStr + ToString>(text: &str) -> Result<T, String> {
+            let number = text.parse().ok();
+            number
+                .filter(|number: &T| number.to_string() == text)
+                .ok_or_else(|| "rounded copy has a malformed number".into())
+        }
+        Ok(Self {
+            entry_leaf,
+            norm_squared: number(&norm_squared)?,
+            dot: number(&dot)?,
+            code,
+        })
+    }
 }
 
 /// A compact proof that `claim` is the exact exact-cosine top-k for the header's
@@ -80,7 +99,8 @@ pub struct TopKCertificate {
     pub format: String,
     pub header: PackHeader,
     pub claim: Claim,
-    pub proof: ProofNode,
+    /// One node for every entry, in pack order.
+    pub proof: Vec<ProofNode>,
 }
 
 impl TopKCertificate {
@@ -98,10 +118,33 @@ impl TopKCertificate {
             .last()
             .ok_or_else(|| "pack has no entries".to_string())?
             .score;
-        let tree = build_index_tree(&pack.entries, &pack.model)
-            .ok_or_else(|| "pack has no entries".to_string())?;
-        let hit_ids: HashSet<String> = claim.hits.iter().map(|hit| hit.id.clone()).collect();
-        let proof = prove_node(&tree, &pack.entries, query, &kth, &hit_ids)?;
+        let hit_ids: HashSet<&str> = claim.hits.iter().map(|hit| hit.id.as_str()).collect();
+        let nodes = pack.entries.iter().map(|entry| {
+            if hit_ids.contains(entry.id.as_str()) {
+                return ProofNode::Hit(ProofHit {
+                    id: entry.id.clone(),
+                    source: entry.source.clone(),
+                    text: entry.text.clone(),
+                    vector: pack_vector(&entry.vector),
+                });
+            }
+            let copy = RoundedCopy::of(&entry.vector);
+            // A copy whose numbers are too large rules nothing out.
+            if copy.is_below(query, &kth) == Ok(true) {
+                return ProofNode::Rounded(ProofCopy {
+                    entry_leaf: hex(&entry_leaf_hash(entry, &pack.model)),
+                    norm_squared: copy.norm_squared,
+                    dot: copy.dot,
+                    code: pack_code(&copy.code),
+                });
+            }
+            ProofNode::Entry(ProofEntry {
+                id: entry.id.clone(),
+                corpus_leaf: hex(&corpus_leaf(&entry.id, &entry.source, &entry.text)),
+                vector: pack_vector(&entry.vector),
+            })
+        });
+        let proof = nodes.collect();
         Ok(Self {
             format: CERTIFICATE_FORMAT.into(),
             header: pack.header(),
@@ -125,66 +168,6 @@ impl TopKCertificate {
     }
 }
 
-fn prove_node(
-    tree: &BuiltNode,
-    entries: &[Entry],
-    query: &[i32],
-    threshold: &CosineScore,
-    hit_ids: &HashSet<String>,
-) -> Result<ProofNode, String> {
-    match tree {
-        BuiltNode::Leaf { entry_index, .. } => {
-            let entry = &entries[*entry_index];
-            let vector = pack_vector(&entry.vector);
-            Ok(if hit_ids.contains(&entry.id) {
-                ProofNode::Hit(ProofHit {
-                    id: entry.id.clone(),
-                    source: entry.source.clone(),
-                    text: entry.text.clone(),
-                    vector,
-                })
-            } else {
-                ProofNode::Entry(ProofEntry {
-                    id: entry.id.clone(),
-                    corpus_leaf: hex(&corpus_leaf(&entry.id, &entry.source, &entry.text)),
-                    vector,
-                })
-            })
-        }
-        BuiltNode::Internal { node, left, right } => {
-            if !tree.contains_hit(entries, hit_ids)
-                && node_upper_bound_cmp(node, threshold, query)? == Ordering::Less
-            {
-                let (min, span) = pack_box(&node.min, &node.max);
-                return Ok(ProofNode::Pruned(PrunedSubtree {
-                    left: hex(&left.node().hash),
-                    right: hex(&right.node().hash),
-                    count: node.count,
-                    min_id: node.min_id.clone(),
-                    min_norm_squared: node.min_norm_squared,
-                    max_norm_squared: node.max_norm_squared,
-                    min,
-                    span,
-                }));
-            }
-            let prove = |child| prove_node(child, entries, query, threshold, hit_ids);
-            Ok(ProofNode::Branch(
-                Box::new(prove(left)?),
-                Box::new(prove(right)?),
-            ))
-        }
-    }
-}
-
-/// What the leaves of a proof tree state. None of it is authenticated until the
-/// root that [`walk_proof`] returns equals the trusted index root.
-#[derive(Default)]
-struct Walked {
-    /// Source (for hits only) and score of every single entry, by id.
-    entries: BTreeMap<String, (Option<String>, CosineScore)>,
-    pruned: Vec<IndexNode>,
-}
-
 fn canonical_hash(text: &str, what: &str) -> Result<[u8; 32], String> {
     let hash = parse_hex(text).ok_or_else(|| format!("{what} is not 64 hexadecimal digits"))?;
     if hex(&hash) != text {
@@ -193,63 +176,68 @@ fn canonical_hash(text: &str, what: &str) -> Result<[u8; 32], String> {
     Ok(hash)
 }
 
-/// Rebuild the index node that `proof` stands for, from the leaves up.
-fn walk_proof(
-    proof: &ProofNode,
-    header: &PackHeader,
-    query: &[i32],
-    walked: &mut Walked,
-) -> Result<IndexNode, String> {
+/// What a proof states. None of it is authenticated until `root` equals the
+/// trusted index root.
+struct Walked {
+    root: [u8; 32],
+    /// Source (for hits only) and score of every entry with a vector, by id.
+    entries: BTreeMap<String, (Option<String>, CosineScore)>,
+    /// The rounded copies and their positions in the pack.
+    copies: Vec<(usize, RoundedCopy)>,
+}
+
+fn walk_proof(proof: &[ProofNode], header: &PackHeader, query: &[i32]) -> Result<Walked, String> {
     let dimension = header.model.dimension;
-    let (id, source, corpus, vector) = match proof {
-        ProofNode::Branch(left, right) => {
-            let left = walk_proof(left, header, query, walked)?;
-            let right = walk_proof(right, header, query, walked)?;
-            return IndexNode::internal(&left, &right);
-        }
-        ProofNode::Pruned(subtree) => {
-            let (min, max) = unpack_box(&subtree.min, &subtree.span, dimension)
-                .map_err(|error| format!("pruned subtree: {error}"))?;
-            let node = IndexNode {
-                hash: [0; 32],
-                count: subtree.count,
-                min_id: subtree.min_id.clone(),
-                min_norm_squared: subtree.min_norm_squared,
-                max_norm_squared: subtree.max_norm_squared,
-                min,
-                max,
+    let mut leaves = Vec::with_capacity(proof.len());
+    let mut entries = BTreeMap::new();
+    let mut copies = Vec::new();
+    for (position, node) in proof.iter().enumerate() {
+        let (id, source, corpus, vector) = match node {
+            ProofNode::Rounded(stated) => {
+                let wrong = |error| format!("rounded copy {position}: {error}");
+                let copy = RoundedCopy {
+                    code: unpack_code(&stated.code, dimension).map_err(wrong)?,
+                    norm_squared: stated.norm_squared,
+                    dot: stated.dot,
+                };
+                let entry_leaf = canonical_hash(&stated.entry_leaf, "entry_leaf").map_err(wrong)?;
+                leaves.push(copy.leaf(&entry_leaf));
+                copies.push((position, copy));
+                continue;
             }
-            .stated(
-                &canonical_hash(&subtree.left, "pruned subtree left hash")?,
-                &canonical_hash(&subtree.right, "pruned subtree right hash")?,
-            )?;
-            walked.pruned.push(node.clone());
-            return Ok(node);
+            ProofNode::Hit(hit) => (
+                &hit.id,
+                Some(hit.source.clone()),
+                corpus_leaf(&hit.id, &hit.source, &hit.text),
+                &hit.vector,
+            ),
+            ProofNode::Entry(entry) => (
+                &entry.id,
+                None,
+                canonical_hash(&entry.corpus_leaf, "entry corpus_leaf")?,
+                &entry.vector,
+            ),
+        };
+        if id.is_empty() {
+            return Err(EMPTY_ID.into());
         }
-        ProofNode::Hit(hit) => (
-            &hit.id,
-            Some(hit.source.clone()),
-            corpus_leaf(&hit.id, &hit.source, &hit.text),
-            &hit.vector,
-        ),
-        ProofNode::Entry(entry) => (
-            &entry.id,
-            None,
-            canonical_hash(&entry.corpus_leaf, "entry corpus_leaf")?,
-            &entry.vector,
-        ),
-    };
-    if id.is_empty() {
-        return Err(EMPTY_ID.into());
+        // Pack order is id order, so this also finds an id that appears twice.
+        if let Some((last, _)) = entries.last_key_value().filter(|(last, _)| *last >= id) {
+            return Err(format!("entry {id} comes after {last} in the proof"));
+        }
+        let vector =
+            unpack_vector(vector, dimension).map_err(|error| format!("entry {id}: {error}"))?;
+        let score =
+            CosineScore::new(&vector, query).map_err(|error| format!("entry {id}: {error}"))?;
+        let leaf = entry_leaf(corpus, vector_leaf(id, &header.model, &vector));
+        leaves.push(RoundedCopy::of(&vector).leaf(&leaf));
+        entries.insert(id.clone(), (source, score));
     }
-    let vector =
-        unpack_vector(vector, dimension).map_err(|error| format!("entry {id}: {error}"))?;
-    let score = CosineScore::new(&vector, query).map_err(|error| format!("entry {id}: {error}"))?;
-    let leaf = entry_leaf(corpus, vector_leaf(id, &header.model, &vector));
-    if walked.entries.insert(id.clone(), (source, score)).is_some() {
-        return Err(format!("entry id appears twice: {id}"));
-    }
-    Ok(IndexNode::leaf(id, &vector, &leaf))
+    Ok(Walked {
+        root: merkle_root(&leaves),
+        entries,
+        copies,
+    })
 }
 
 fn hit_rank_cmp(a: &ClaimedHit, b: &ClaimedHit) -> Ordering {
@@ -330,38 +318,33 @@ pub fn verify_certificate(
             claim.hits.len()
         )]);
     }
-    let mut walked = Walked::default();
-    let root = match walk_proof(&certificate.proof, header, query, &mut walked) {
-        Ok(root) => root,
-        Err(error) => return Err(vec![error]),
-    };
-    if hex(&root.hash) != header.roots.index_root {
+    // The index root does not fix the number of entries, but the header does.
+    if certificate.proof.len() != header.roots.entry_count {
+        return Err(vec![format!(
+            "certificate proof covers {} entries, pack has {}",
+            certificate.proof.len(),
+            header.roots.entry_count
+        )]);
+    }
+    let walked = walk_proof(&certificate.proof, header, query).map_err(|error| vec![error])?;
+    if hex(&walked.root) != header.roots.index_root {
         return Err(vec![format!(
             "certificate proof does not match the pack's index root: expected {}, proof gives {}",
             header.roots.index_root,
-            hex(&root.hash)
+            hex(&walked.root)
         )]);
     }
-    if root.count != header.roots.entry_count {
-        return Err(vec![format!(
-            "certificate proof covers {} entries, pack has {}",
-            root.count, header.roots.entry_count
-        )]);
-    }
-    if let Err(error) = check_entries(claim, &walked.entries) {
-        return Err(vec![error]);
-    }
-    let kth = &claim.hits[claim.hits.len() - 1];
-    for node in &walked.pruned {
-        match node_upper_bound_cmp(node, &kth.score, query) {
-            Ok(Ordering::Less) => {}
-            Ok(_) => {
+    check_entries(claim, &walked.entries).map_err(|error| vec![error])?;
+    let kth = &claim.hits[claim.hits.len() - 1].score;
+    for (position, copy) in &walked.copies {
+        match copy.is_below(query, kth) {
+            Ok(true) => {}
+            Ok(false) => {
                 return Err(vec![format!(
-                    "pruned subtree {} is not strictly below the k-th score",
-                    hex(&node.hash)
+                    "rounded copy {position} is not strictly below the k-th score"
                 )]);
             }
-            Err(error) => return Err(vec![error]),
+            Err(error) => return Err(vec![format!("rounded copy {position}: {error}")]),
         }
     }
     Ok(())

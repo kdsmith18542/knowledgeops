@@ -121,7 +121,7 @@ certificates. `tests/fixtures/quiltmesh-pack-indented.json` is the same pack in 
 layout, which must stay readable.
 
 Its pack root is
-`08918b652c9f1d5f7b858264c51d7f5900a663a4c388bf72c9e366210f4f577d`.
+`e832253460673c880d4105faf96a86a4bd1d4f0eb99480a9584fa47ac17760da`.
 When the fixture changes, replace both files, update this value, the README, `QUILTMESH_ROOT`
 in the test files and `ROOT` in `.github/workflows/recompute.yml`, write
 `examples/quiltmesh-claimed.json` again with `query`, and sign the new root with the
