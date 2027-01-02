@@ -7,7 +7,7 @@
 - Pack files take about a quarter of the space. `build` writes the packed layout
   `knowledgeops-pack-file/1`, which stores each vector as a packed string and leaves out the
   hashes that follow from an entry's content. On 1,069 real texts the file takes 4.78 MB
-  instead of 18.90 MB. Pack roots and signatures do not change. Files in the earlier indented
+  instead of 18.90 MB, and checking a result with it takes about a fifth less time. Pack roots and signatures do not change. Files in the earlier indented
   layout are still read.
 - `convert` writes an existing pack in the packed layout, and `entries` prints a pack's
   entries as JSON lines that `build` accepts.

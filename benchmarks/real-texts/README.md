@@ -56,19 +56,19 @@ only 2 to 4 percentage points.
 
 ### Time
 
-Milliseconds at `k` = 5 on a GitHub `ubuntu-24.04` runner (AMD EPYC 9V74, one thread, Rust compiler 1.100.1),
+Milliseconds at `k` = 5 on a GitHub `ubuntu-24.04` runner (Intel Xeon Platinum 8573C, one thread, Rust compiler 1.100.1),
 with files already in memory. Each value is the fastest of three runs, and the median over the queries.
 
 | | Rust errors, 518 | Health, 551 | Both, 1,069 |
 | --- | --- | --- | --- |
-| Check a certificate | 13.7 | 11.7 | 21.7 |
-| Check the result with the pack file | 22.5 | 23.8 | 47.1 |
-| Check the result with the earlier layout | 34.2 | 36.3 | 71.3 |
-| Search a pack that was checked before | 1.3 | 1.4 | 2.6 |
-| Make a certificate | 35.7 | 38.5 | 75.7 |
-| Build the pack | 18.2 | 19.5 | 39.0 |
+| Check a certificate | 16.5 | 13.7 | 26.6 |
+| Check the result with the pack file | 33.4 | 35.0 | 69.7 |
+| Check the result with the earlier layout | 41.4 | 43.8 | 86.5 |
+| Search a pack that was checked before | 1.3 | 1.4 | 2.8 |
+| Make a certificate | 43.9 | 46.4 | 93.2 |
+| Build the pack | 23.4 | 24.8 | 48.6 |
 
-Checking a certificate takes 46% to 61% as long as checking the pack file. A checker with several
+Checking a certificate takes 38% to 49% as long as checking the pack file. A checker with several
 questions about one pack does better with the pack: it is checked once, and each exact search then
 takes under 3 milliseconds.
 
